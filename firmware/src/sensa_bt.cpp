@@ -1,14 +1,17 @@
 #include "sensa_bt.h"
 #include "sensa_console.h"
 #include "sensa_dsp.h"
+#include "sensa_flash.h"
 #include "sensa_usb.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 
 #include "btstack.h"
 #include "classic/sdp_client.h"
 #include "classic/sdp_util.h"
+#include "hardware/watchdog.h"
 #include "pico/cyw43_arch.h"
 #include "pico/time.h"
 
@@ -46,6 +49,23 @@ bool pairing_window = false;
 uint32_t pairing_deadline_us = 0;
 bool inquiry_active = false;
 bool outbound_connecting = false;
+bool pairing_target_found = false;
+bd_addr_t pairing_target_addr{};
+uint8_t pairing_target_page_rep = 0;
+uint16_t pairing_target_clk_off = 0;
+bd_addr_t blocked_inq_addr{};
+uint32_t blocked_inq_until_us = 0;
+
+uint32_t bt_rx_sec_start_us = 0;
+uint16_t bt_rx_sec_cnt = 0;
+uint32_t last_input_activity_us = 0;
+uint8_t last_battery_pct = 100;
+uint8_t last_battery_chg = 0;
+bool prev_mic_stream_en = false;
+bool send_mic_ctrl_once = false;
+uint32_t combo_usb_since_us = 0;
+bool combo_usb_fired = false;
+uint32_t combo_vol_last_us = 0;
 
 // Outgoing TX state
 uint8_t bt_seq_nibble = 0;
@@ -68,6 +88,8 @@ uint32_t last_dynamic_check_us = 0;
 
 bool audio_block_pending = false;
 int8_t pending_audio_block[64]{};
+uint8_t pending_opus_block[200]{};
+bool opus_block_pending = false;
 HapticMode pending_audio_proto = HapticMode::Mode32SAxense;
 
 bool led_override_active = false;
@@ -128,6 +150,7 @@ uint32_t security_ready_us = 0;
 bool hid_local_fallback_pending = false;
 uint32_t hid_open_ctrl_done_us = 0;
 uint8_t unlock_boot_retries_left = 0;
+uint32_t next_unlock_retry_us = 0;
 
 // Spaced feature prefetch queue (avoids choking clone HID Control endpoint)
 constexpr uint8_t kPrefetchCap = 6;
@@ -392,9 +415,11 @@ void compute_dynamic_impulse_pct(uint8_t &out_l_pct, uint8_t &out_r_pct) {
 
 // Populate common 47-byte/63-byte DualSense output block shared by 0x31 and 0x90 subpacket in 0x36/0x39
 void fill_state_block(uint8_t p[63], bool allow_synth_motors, bool haptics_audio_mode) {
+    bool host_audio_route = false;
     if (g_host_output.valid && g_host_output.len > 0) {
         uint16_t n = std::min<uint16_t>(g_host_output.len, 47);
         std::memcpy(p, g_host_output.payload, n);
+        host_audio_route = (g_usb_mode == UsbMode::DualSense) && ((p[0] & 0x80u) != 0);
     }
 
     uint8_t game_r = g_host_output.valid ? p[2] : 0;
@@ -431,6 +456,19 @@ void fill_state_block(uint8_t p[63], bool allow_synth_motors, bool haptics_audio
         p[2] = 0;
         p[3] = 0;
     }
+
+    // Speaker & headphone audio routing + hardware preamp boost (DualSense Output offsets 4,5,7,37)
+    uint8_t spk_vol = static_cast<uint8_t>(
+        (static_cast<uint16_t>(std::min<uint8_t>(g_dsp_config.speaker_volume_pct, 100)) * 0x64u + 50u) / 100u);
+    uint8_t spk_gain = std::clamp<uint8_t>(g_dsp_config.speaker_gain, 1, 7);
+    p[0] |= 0x10u | 0x20u | 0x80u; // HeadphoneVolume | SpeakerVolume | AudioControl
+    p[1] |= 0x80u;                 // AudioControl2 (speaker preamp bits)
+    p[4] = 0x7Fu;                  // Max headphone gain headroom
+    p[5] = spk_vol;
+    if (!host_audio_route || dsp_is_speaker_test_active()) {
+        p[7] = 0x30u; // OutputPathSpeaker (built-in controller speaker active)
+    }
+    p[37] = static_cast<uint8_t>((p[37] & 0xF8u) | spk_gain);
 
     g_telemetry.last_sent_right = p[2];
     g_telemetry.last_sent_left = p[3];
@@ -487,6 +525,12 @@ void fill_state_block(uint8_t p[63], bool allow_synth_motors, bool haptics_audio
         p[44] = led_override_r;
         p[45] = led_override_g;
         p[46] = led_override_b;
+    } else if (last_battery_pct <= 10 && last_battery_chg == 0 && (p[1] & 0x04u) == 0) {
+        // Standalone low-battery indicator: warm amber/red warning when game/app hasn't claimed lightbar
+        p[1] |= 0x04u;
+        p[44] = 255;
+        p[45] = 45;
+        p[46] = 0;
     }
 }
 
@@ -508,35 +552,42 @@ void build_0x32_packet(uint8_t out_pkt[143], int8_t const haptics[64]) {
     r[0] = 0x32;
     r[1] = static_cast<uint8_t>((bt_seq_nibble++ & 0x0Fu) << 4);
     r[2] = 0x91; r[3] = 0x07;
-    r[4] = 0xFE; r[5] = 0x00; r[6] = 0x00; r[7] = 0x00; r[8] = 0x00; r[9] = 0x20;
+    r[4] = g_telemetry.usb_mic_streaming ? 0xFFu : 0xFEu;
+    r[5] = 0x00; r[6] = 0x00; r[7] = 0x00; r[8] = 0x00; r[9] = 0x20;
     r[10] = bt_audio_ctr++;
     r[11] = 0x92; r[12] = 64;
     std::memcpy(r + 13, haptics, 64);
     write_bt_report_crc(r, 142);
 }
 
-void build_long_haptic_packet(uint8_t report_id, uint16_t payload_len, uint8_t *out_pkt, int8_t const haptics[64]) {
+void build_long_haptic_packet(uint8_t report_id, uint16_t payload_len, uint8_t *out_pkt, int8_t const haptics[64], uint8_t const *opus_200 = nullptr) {
     std::memset(out_pkt, 0, payload_len + 1u);
     out_pkt[0] = 0xA2;
     uint8_t *r = out_pkt + 1;
     r[0] = report_id;
     r[1] = static_cast<uint8_t>((bt_seq_nibble++ & 0x0Fu) << 4);
     r[2] = 0x91; r[3] = 0x07;
-    r[4] = 0xFE; r[5] = 0x00; r[6] = 0x00; r[7] = 0x00; r[8] = 0x00; r[9] = 0x20;
+    r[4] = g_telemetry.usb_mic_streaming ? 0xFFu : 0xFEu;
+    r[5] = 0x00; r[6] = 0x00; r[7] = 0x00; r[8] = 0x00; r[9] = 0x20;
     r[10] = bt_audio_ctr++;
     r[11] = 0x90; r[12] = 63;
     fill_state_block(r + 13, false, true);
     r[76] = 0x92; r[77] = 64;
     std::memcpy(r + 78, haptics, 64);
+    if (opus_200 != nullptr && payload_len >= 344) {
+        r[142] = 0x93;
+        r[143] = 200;
+        std::memcpy(r + 144, opus_200, 200);
+    }
     write_bt_report_crc(r, payload_len);
 }
 
-void build_0x36_packet(uint8_t out_pkt[399], int8_t const haptics[64]) {
-    build_long_haptic_packet(0x36, 398, out_pkt, haptics);
+void build_0x36_packet(uint8_t out_pkt[399], int8_t const haptics[64], uint8_t const *opus_200 = nullptr) {
+    build_long_haptic_packet(0x36, 398, out_pkt, haptics, opus_200);
 }
 
-void build_0x39_packet(uint8_t out_pkt[548], int8_t const haptics[64]) {
-    build_long_haptic_packet(0x39, 547, out_pkt, haptics);
+void build_0x39_packet(uint8_t out_pkt[548], int8_t const haptics[64], uint8_t const *opus_200 = nullptr) {
+    build_long_haptic_packet(0x39, 547, out_pkt, haptics, opus_200);
 }
 
 void l2cap_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size);
@@ -562,7 +613,11 @@ void on_hid_session_ready() {
     prefetch_idx = 0;
     for (uint8_t i = 0; i < 4; ++i) prefetch_ids[i] = kReqIds[i];
     prefetch_next_us = time_us_32() + 40000u;
-    unlock_boot_retries_left = 4;
+    last_input_activity_us = time_us_32();
+    bt_rx_sec_start_us = last_input_activity_us;
+    bt_rx_sec_cnt = 0;
+    unlock_boot_retries_left = 6;
+    next_unlock_retry_us = time_us_32() + 300000u;
     last_state_send_us = time_us_32();
     usb_set_bt_ready(true);
 }
@@ -587,11 +642,13 @@ void reset_session_state() {
     prefetch_idx = 0;
     prefetch_next_us = 0;
     unlock_boot_retries_left = 0;
+    next_unlock_retry_us = 0;
     last_mon_len = 0;
     std::memset(last_bt_body, 0, sizeof(last_bt_body));
     intr_can_send_req = false;
     ctrl_can_send_req = false;
     audio_block_pending = false;
+    opus_block_pending = false;
     state_send_pending = false;
     deferred_state_flush = false;
     impulse_test_active = false;
@@ -600,6 +657,7 @@ void reset_session_state() {
     last_imp_sent_l = 0;
     last_imp_sent_r = 0;
     outbound_connecting = false;
+    pairing_target_found = false;
     sdp_stage = SdpStage::Idle;
     sdp_auto_pending = false;
     ctrl_q_head = 0;
@@ -609,6 +667,10 @@ void reset_session_state() {
     g_telemetry.bt_control_ready = false;
     g_telemetry.bt_interrupt_ready = false;
     g_telemetry.bt_connecting = false;
+    g_telemetry.bt_rx_hz = 0;
+    bt_rx_sec_cnt = 0;
+    combo_usb_since_us = 0;
+    combo_usb_fired = false;
     usb_set_bt_ready(false);
 }
 
@@ -628,6 +690,62 @@ void convert_short_0x01_to_ds5(uint8_t const *in9, uint8_t out63[63]) {
     out63[53] = 0x08;
 }
 
+void handle_controller_activity_and_shortcuts(uint8_t const b[63], bool full_report) {
+    uint32_t now_us = time_us_32();
+    bool active = (std::abs(static_cast<int>(b[0]) - 128) > 14) ||
+                  (std::abs(static_cast<int>(b[1]) - 128) > 14) ||
+                  (std::abs(static_cast<int>(b[2]) - 128) > 14) ||
+                  (std::abs(static_cast<int>(b[3]) - 128) > 14) ||
+                  b[4] > 12 || b[5] > 12 ||
+                  (b[7] & 0xF0u) != 0 || (b[7] & 0x0Fu) != 0x08u ||
+                  b[8] != 0 || (b[9] & 0x07u) != 0 ||
+                  (full_report && ((b[32] & 0x80u) == 0 || (b[36] & 0x80u) == 0));
+    if (active || last_input_activity_us == 0) {
+        last_input_activity_us = now_us;
+    }
+
+    if (!full_report) return;
+    last_battery_pct = std::min<uint8_t>(b[52] & 0x0Fu, 10) * 10;
+    last_battery_chg = (b[52] >> 4) & 0x0Fu;
+
+    bool ps = (b[9] & 0x01u) != 0;
+    bool options = (b[8] & 0x20u) != 0;
+    bool l1 = (b[8] & 0x01u) != 0;
+    uint8_t dpad = b[7] & 0x0Fu;
+
+    // Standalone combo 1: PS + Options (hold 1.5s) -> toggle DualSense <-> Xbox 360 & reboot
+    if (ps && options && !l1) {
+        if (combo_usb_since_us == 0) combo_usb_since_us = now_us;
+        if (!combo_usb_fired && static_cast<uint32_t>(now_us - combo_usb_since_us) >= 1500000u) {
+            combo_usb_fired = true;
+            UsbMode next = (g_usb_mode == UsbMode::DualSense) ? UsbMode::Xbox360 : UsbMode::DualSense;
+            g_usb_mode = next;
+            config_save_now();
+            watchdog_hw->scratch[0] = kUsbModeScratchMagic;
+            watchdog_hw->scratch[1] = static_cast<uint32_t>(next);
+            console_printf("[BTN] PS+Options -> Switching USB to %s & rebooting\n", usb_mode_name(next));
+            console_poll();
+            sleep_ms(50);
+            watchdog_reboot(0, 0, 0);
+        }
+    } else {
+        combo_usb_since_us = 0;
+        combo_usb_fired = false;
+    }
+
+    // Standalone combo 2: PS + L1 + D-Pad Up / Down -> adjust Speaker Volume +/- 10%
+    if (ps && l1 && (dpad == 0 || dpad == 4)) {
+        if (static_cast<uint32_t>(now_us - combo_vol_last_us) >= 280000u) {
+            combo_vol_last_us = now_us;
+            int v = static_cast<int>(g_dsp_config.speaker_volume_pct) + (dpad == 0 ? 10 : -10);
+            g_dsp_config.speaker_volume_pct = static_cast<uint8_t>(std::clamp(v, 0, 100));
+            config_mark_dirty();
+            bt_request_state_update();
+            console_printf("[BTN] Speaker Volume -> %u%%\n", g_dsp_config.speaker_volume_pct);
+        }
+    }
+}
+
 void l2cap_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
     if (packet_type == L2CAP_DATA_PACKET) {
         if (channel == hid_intr_cid && size > 2) {
@@ -635,6 +753,19 @@ void l2cap_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet
                 rx_intr_logged = true;
                 console_printf("[BT] First Intr RX id=0x%02X len=%u\n", packet[1], size);
             }
+            if (packet[1] == 0x31 && (packet[2] & 0x02u) != 0 && size >= 75) {
+                dsp_push_bt_mic_opus(packet + 4, 71);
+                return;
+            }
+            uint32_t now_rx = time_us_32();
+            if (bt_rx_sec_start_us == 0) bt_rx_sec_start_us = now_rx;
+            bt_rx_sec_cnt++;
+            if (static_cast<uint32_t>(now_rx - bt_rx_sec_start_us) >= 1000000u) {
+                g_telemetry.bt_rx_hz = bt_rx_sec_cnt;
+                bt_rx_sec_cnt = 0;
+                bt_rx_sec_start_us = now_rx;
+            }
+
             uint16_t copy_dbg = std::min<uint16_t>(size, sizeof(last_intr_rx));
             std::memcpy(last_intr_rx, packet, copy_dbg);
             last_intr_rx_size = size;
@@ -643,10 +774,12 @@ void l2cap_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet
                 g_telemetry.bt_0x31_rx_count++;
                 std::memcpy(last_bt_body, packet + 3, 63);
                 usb_submit_bt_input_report(packet + 3, 63);
+                handle_controller_activity_and_shortcuts(last_bt_body, true);
             } else if (packet[1] == 0x01 && size >= 11) {
                 g_telemetry.bt_0x01_rx_count++;
                 convert_short_0x01_to_ds5(packet + 2, last_bt_body);
                 usb_submit_bt_input_report(last_bt_body, 63);
+                handle_controller_activity_and_shortcuts(last_bt_body, false);
             }
             if (btmon_enabled) {
                 uint16_t mlen = std::min<uint16_t>(size, sizeof(last_mon_raw));
@@ -733,23 +866,43 @@ void l2cap_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet
 
         if (cid == hid_intr_cid) {
             intr_can_send_req = false;
-            if (audio_block_pending) {
+            if (send_mic_ctrl_once && !audio_block_pending) {
+                send_mic_ctrl_once = false;
+                uint8_t mic_pkt[143]{};
+                mic_pkt[0] = 0xA2;
+                mic_pkt[1] = 0x32;
+                mic_pkt[2] = static_cast<uint8_t>((bt_seq_nibble++ & 0x0Fu) << 4);
+                mic_pkt[3] = 0x91;
+                mic_pkt[4] = 1;
+                mic_pkt[5] = g_telemetry.usb_mic_streaming ? 0x03u : 0x02u;
+                write_bt_report_crc(mic_pkt + 1, 142);
+                l2cap_send(hid_intr_cid, mic_pkt, sizeof(mic_pkt));
+            } else if (audio_block_pending) {
                 audio_block_pending = false;
+                uint8_t const *opus_ptr = opus_block_pending ? pending_opus_block : nullptr;
+                bool send_opus = opus_block_pending;
+                opus_block_pending = false;
                 uint8_t buf[548];
                 uint16_t len = 0;
-                if (pending_audio_proto == HapticMode::Mode32SAxense ||
-                    pending_audio_proto == HapticMode::Mode31Hybrid32) {
+                if (send_opus) {
+                    build_0x36_packet(buf, pending_audio_block, opus_ptr);
+                    len = 399;
+                    g_telemetry.bt_0x36_tx_count++;
+                    state_send_pending = false; // 0x36 carries full 0x90 state
+                    last_state_send_us = time_us_32();
+                } else if (pending_audio_proto == HapticMode::Mode32SAxense ||
+                           pending_audio_proto == HapticMode::Mode31Hybrid32) {
                     build_0x32_packet(buf, pending_audio_block);
                     len = 143;
                     g_telemetry.bt_0x32_tx_count++;
                 } else if (pending_audio_proto == HapticMode::Mode36Haptics) {
-                    build_0x36_packet(buf, pending_audio_block);
+                    build_0x36_packet(buf, pending_audio_block, nullptr);
                     len = 399;
                     g_telemetry.bt_0x36_tx_count++;
                     state_send_pending = false; // 0x36 carries full 0x90 state
                     last_state_send_us = time_us_32();
                 } else if (pending_audio_proto == HapticMode::Mode39Probe) {
-                    build_0x39_packet(buf, pending_audio_block);
+                    build_0x39_packet(buf, pending_audio_block, nullptr);
                     len = 548;
                     g_telemetry.bt_0x39_tx_count++;
                     state_send_pending = false; // 0x39 carries full 0x90 state
@@ -780,7 +933,7 @@ void l2cap_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet
                     g_telemetry.l2cap_fail_count++;
                 }
             }
-            if (audio_block_pending || state_send_pending) {
+            if (audio_block_pending || state_send_pending || send_mic_ctrl_once) {
                 request_intr_tx();
             }
             return;
@@ -792,10 +945,12 @@ void l2cap_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet
         case L2CAP_EVENT_INCOMING_CONNECTION: {
             uint16_t psm = l2cap_event_incoming_connection_get_psm(packet);
             uint16_t lcid = l2cap_event_incoming_connection_get_local_cid(packet);
-            if (!security_ready) {
-                console_printf("[BT] Decline incoming L2CAP psm=0x%04X before security\n", psm);
+            if (acl_handle == HCI_CON_HANDLE_INVALID) {
                 l2cap_decline_connection(lcid);
                 break;
+            }
+            if (!security_ready && gap_security_level(acl_handle) >= LEVEL_2) {
+                security_ready = true;
             }
             if (psm == kPsmHidControl && hid_ctrl_cid == 0 && hid_ctrl_pending == 0) {
                 hid_remote_initiated = true;
@@ -894,7 +1049,7 @@ void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, 
             break;
 
         case GAP_EVENT_INQUIRY_RESULT: {
-            if (!pairing_window || outbound_connecting || acl_handle != HCI_CON_HANDLE_INVALID) break;
+            if (!pairing_window || pairing_target_found || outbound_connecting || acl_handle != HCI_CON_HANDLE_INVALID) break;
             uint32_t cod = gap_event_inquiry_result_get_class_of_device(packet);
             bd_addr_t addr;
             gap_event_inquiry_result_get_bd_addr(packet, addr);
@@ -908,49 +1063,82 @@ void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, 
             console_printf("[BT] Inquiry found %s CoD=0x%06lX name='%s'\n",
                            bd_addr_to_str(addr), static_cast<unsigned long>(cod), name_buf);
             // Major Device Class 5 = Peripheral (Gamepads/Controllers)
+            // Defer hci_create_connection until GAP_EVENT_INQUIRY_COMPLETE to avoid HCI 0x0C (Command Disallowed).
+            // Skip recently failed targets for 18s so wrong nearby BT devices cannot hijack pairing scans.
             if (major == 5) {
-                uint8_t page_rep = gap_event_inquiry_result_get_page_scan_repetition_mode(packet);
-                uint16_t clk_off = gap_event_inquiry_result_get_clock_offset(packet);
-                uint16_t valid_clk = (clk_off != 0) ? static_cast<uint16_t>((clk_off & 0x7FFFu) | 0x8000u) : 0;
-                gap_inquiry_stop();
-                inquiry_active = false;
-                bd_addr_copy(peer_addr, addr);
-                peer_addr_valid = true;
-                std::memcpy(g_telemetry.bt_addr, addr, 6);
+                bool on_cooldown = bd_addr_cmp(addr, blocked_inq_addr) == 0 &&
+                                   static_cast<int32_t>(time_us_32() - blocked_inq_until_us) < 0;
+                if (on_cooldown) {
+                    console_printf("[BT] Skipping inquiry cooldown MAC %s\n", bd_addr_to_str(addr));
+                    break;
+                }
+                bd_addr_copy(pairing_target_addr, addr);
+                pairing_target_page_rep = gap_event_inquiry_result_get_page_scan_repetition_mode(packet);
+                pairing_target_clk_off = gap_event_inquiry_result_get_clock_offset(packet);
+                pairing_target_found = true;
                 std::memcpy(g_telemetry.bt_name, name_buf, sizeof(g_telemetry.bt_name));
-                outbound_connecting = true;
-                g_telemetry.bt_connecting = true;
-                uint8_t st = hci_send_cmd(
-                    &hci_create_connection,
-                    addr,
-                    hci_usable_acl_packet_types(),
-                    page_rep,
-                    0,
-                    valid_clk,
-                    1
-                );
-                console_printf("[BT] Connecting to %s -> status=0x%02X\n", bd_addr_to_str(addr), st);
+                gap_inquiry_stop();
             }
             break;
         }
 
         case GAP_EVENT_INQUIRY_COMPLETE:
             inquiry_active = false;
-            if (pairing_window && acl_handle == HCI_CON_HANDLE_INVALID && !outbound_connecting) {
-                gap_inquiry_start(8);
-                inquiry_active = true;
+            if (pairing_window && pairing_target_found && !outbound_connecting && acl_handle == HCI_CON_HANDLE_INVALID) {
+                pairing_target_found = false;
+                bd_addr_copy(peer_addr, pairing_target_addr);
+                peer_addr_valid = true;
+                std::memcpy(g_telemetry.bt_addr, pairing_target_addr, 6);
+                uint16_t valid_clk = (pairing_target_clk_off != 0)
+                                         ? static_cast<uint16_t>((pairing_target_clk_off & 0x7FFFu) | 0x8000u)
+                                         : 0;
+                outbound_connecting = true;
+                g_telemetry.bt_connecting = true;
+                uint8_t st = hci_send_cmd(
+                    &hci_create_connection,
+                    pairing_target_addr,
+                    hci_usable_acl_packet_types(),
+                    pairing_target_page_rep,
+                    0,
+                    valid_clk,
+                    1
+                );
+                console_printf("[BT] Connecting to %s -> status=0x%02X\n", bd_addr_to_str(pairing_target_addr), st);
+                if (st != ERROR_CODE_SUCCESS) {
+                    outbound_connecting = false;
+                    g_telemetry.bt_connecting = false;
+                }
+            } else if (pairing_window && acl_handle == HCI_CON_HANDLE_INVALID && !outbound_connecting) {
+                uint8_t st = gap_inquiry_start(8);
+                inquiry_active = (st == ERROR_CODE_SUCCESS);
             }
             break;
 
+        case HCI_EVENT_COMMAND_STATUS: {
+            uint16_t opcode = hci_event_command_status_get_command_opcode(packet);
+            uint8_t st = hci_event_command_status_get_status(packet);
+            if (opcode == HCI_OPCODE_HCI_CREATE_CONNECTION && st != ERROR_CODE_SUCCESS) {
+                console_printf("[BT] HCI Create Connection rejected status=0x%02X\n", st);
+                outbound_connecting = false;
+                g_telemetry.bt_connecting = false;
+            }
+            break;
+        }
+
         case HCI_EVENT_CONNECTION_COMPLETE: {
             outbound_connecting = false;
+            pairing_target_found = false;
             g_telemetry.bt_connecting = false;
             uint8_t st = hci_event_connection_complete_get_status(packet);
             if (st != 0) {
                 console_printf("[BT] ACL connect failed status=0x%02X\n", st);
+                if (peer_addr_valid) {
+                    bd_addr_copy(blocked_inq_addr, peer_addr);
+                    blocked_inq_until_us = time_us_32() + 18000000u;
+                }
                 if (pairing_window && !inquiry_active) {
-                    gap_inquiry_start(8);
-                    inquiry_active = true;
+                    uint8_t ist = gap_inquiry_start(8);
+                    inquiry_active = (ist == ERROR_CODE_SUCCESS);
                 } else if (has_bonded_addr) {
                     gap_connectable_control(1);
                 }
@@ -961,8 +1149,6 @@ void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, 
             peer_addr_valid = true;
             std::memcpy(g_telemetry.bt_addr, peer_addr, 6);
             g_telemetry.bt_acl_connected = true;
-            pairing_window = false;
-            g_telemetry.bt_pairing_active = false;
             gap_connectable_control(0);
             gap_inquiry_stop();
             inquiry_active = false;
@@ -1007,6 +1193,8 @@ void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, 
 
         case HCI_EVENT_LINK_KEY_NOTIFICATION:
             refresh_bonded_key();
+            pairing_window = false;
+            g_telemetry.bt_pairing_active = false;
             gap_set_bondable_mode(0);
             console_printf("[BT] Link key bonded!\n");
             break;
@@ -1015,6 +1203,8 @@ void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, 
             uint8_t lvl = gap_event_security_level_get_security_level(packet);
             if (lvl >= LEVEL_2 && !security_ready) {
                 security_ready = true;
+                pairing_window = false;
+                g_telemetry.bt_pairing_active = false;
                 security_ready_us = time_us_32();
                 hid_local_fallback_pending = true;
                 console_printf("[BT] Security LEVEL_%u -> waiting 650ms for controller HID channels\n", lvl);
@@ -1072,6 +1262,10 @@ void initiate_bonded_connection(char const *tag) {
         1
     );
     console_printf("[BT] %s %s -> status=0x%02X\n", tag, bd_addr_to_str(bonded_addr), st);
+    if (st != ERROR_CODE_SUCCESS) {
+        outbound_connecting = false;
+        g_telemetry.bt_connecting = false;
+    }
 }
 
 } // namespace
@@ -1088,7 +1282,7 @@ bool bt_init() {
     l2cap_register_service(&l2cap_packet_handler, kPsmHidControl, kMtuControl, LEVEL_2);
     l2cap_register_service(&l2cap_packet_handler, kPsmHidInterrupt, kMtuInterrupt, LEVEL_2);
     l2cap_init();
-    gap_set_link_supervision_timeout(2400); // 1.5s supervision timeout for crisp unplug disconnect
+    gap_set_link_supervision_timeout(6400); // 4.0s supervision timeout avoids cold-wake ACL drops
 
     gap_ssp_set_enable(true);
     gap_secure_connections_enable(true);
@@ -1108,6 +1302,7 @@ bool bt_init() {
 
 void bt_start_pairing() {
     pairing_window = true;
+    pairing_target_found = false;
     pairing_deadline_us = time_us_32() + 45000000u;
     g_telemetry.bt_pairing_active = true;
     gap_set_bondable_mode(1);
@@ -1137,6 +1332,7 @@ void bt_forget_all() {
 
 void bt_disconnect_now() {
     pairing_window = false;
+    pairing_target_found = false;
     g_telemetry.bt_pairing_active = false;
     gap_inquiry_stop();
     inquiry_active = false;
@@ -1210,12 +1406,22 @@ void bt_trigger_test_impulse(uint8_t pct, uint32_t duration_ms) {
     bt_request_state_update();
 }
 
-void bt_submit_haptic_waveform(int8_t const block[64], HapticMode proto) {
+void bt_submit_audio_block(int8_t const haptics[64], uint8_t const *opus_200, bool has_opus, HapticMode proto) {
     if (!hid_intr_ready) return;
-    std::memcpy(pending_audio_block, block, 64);
+    std::memcpy(pending_audio_block, haptics, 64);
+    if (has_opus && opus_200 != nullptr) {
+        std::memcpy(pending_opus_block, opus_200, 200);
+        opus_block_pending = true;
+    } else {
+        opus_block_pending = false;
+    }
     pending_audio_proto = proto;
     audio_block_pending = true;
     request_intr_tx();
+}
+
+void bt_submit_haptic_waveform(int8_t const block[64], HapticMode proto) {
+    bt_submit_audio_block(block, nullptr, false, proto);
 }
 
 void bt_set_override_led(uint8_t r, uint8_t g, uint8_t b) {
@@ -1377,13 +1583,9 @@ void bt_poll() {
     cyw43_arch_poll();
     uint32_t now_us = time_us_32();
 
-    // Auto-connect to bonded controller if it hasn't initiated ACL within 2.0s after boot
-    if (!boot_reconnect_tried && state_working_us != 0 &&
-        static_cast<uint32_t>(now_us - state_working_us) > 2000000u &&
-        has_bonded_addr && acl_handle == HCI_CON_HANDLE_INVALID && !pairing_window) {
-        boot_reconnect_tried = true;
-        initiate_bonded_connection("Auto-connecting bonded");
-    }
+    // Stay in fast 11.25ms interlaced page scan when bonded instead of racing PS-button wakes
+    // with an unprompted boot page timeout; manual reconnect remains via 1x BOOTSEL or UI button.
+    boot_reconnect_tried = true;
 
     // Fallback to local L2CAP open if controller didn't initiate HID channels in 650ms (or Interrupt in 1.2s)
     if (security_ready && (!hid_ctrl_ready || !hid_intr_ready)) {
@@ -1400,13 +1602,14 @@ void bt_poll() {
         }
     }
 
-    if (pairing_window && !inquiry_active && !outbound_connecting && acl_handle == HCI_CON_HANDLE_INVALID) {
+    if (pairing_window && !pairing_target_found && !inquiry_active && !outbound_connecting && acl_handle == HCI_CON_HANDLE_INVALID) {
         uint8_t st = gap_inquiry_start(8);
         inquiry_active = (st == ERROR_CODE_SUCCESS);
     }
 
-    if (pairing_window && static_cast<int32_t>(now_us - pairing_deadline_us) >= 0) {
+    if (pairing_window && acl_handle == HCI_CON_HANDLE_INVALID && static_cast<int32_t>(now_us - pairing_deadline_us) >= 0) {
         pairing_window = false;
+        pairing_target_found = false;
         g_telemetry.bt_pairing_active = false;
         gap_inquiry_stop();
         inquiry_active = false;
@@ -1428,24 +1631,40 @@ void bt_poll() {
         prefetch_next_us = now_us + 45000u;
     }
 
-    // Pull next 64B DSP waveform block whenever ready (works even before rx0x31 unlocks)
+    // Retry Feature 0x05 + 0x31 unlock up to 6 times while controller hasn't entered full 0x31 mode yet
+    if (!rx_0x31_seen && unlock_boot_retries_left > 0 && prefetch_idx >= prefetch_count &&
+        static_cast<int32_t>(now_us - next_unlock_retry_us) >= 0) {
+        unlock_boot_retries_left--;
+        next_unlock_retry_us = now_us + 320000u;
+        if (hid_ctrl_ready) {
+            uint8_t req5[2] = {0x43, 0x05};
+            enqueue_ctrl(req5, 2);
+        }
+        state_send_pending = true;
+        request_intr_tx();
+    }
+
+    // Pull next 64B DSP haptics (+ optional 200B Opus speaker block) whenever ready
     static bool was_haptics_active = false;
     int8_t block[64];
+    uint8_t opus_buf[200];
+    bool has_opus = false;
     HapticMode wave_proto = g_haptic_mode;
-    if (dsp_take_haptic_block(block, wave_proto)) {
-        if (wave_proto == HapticMode::Mode32SAxense ||
+    if (dsp_take_audio_block(block, opus_buf, has_opus, wave_proto)) {
+        if (has_opus ||
+            wave_proto == HapticMode::Mode32SAxense ||
             wave_proto == HapticMode::Mode36Haptics ||
             wave_proto == HapticMode::Mode39Probe ||
             wave_proto == HapticMode::Mode31Hybrid32) {
-            bt_submit_haptic_waveform(block, wave_proto);
+            bt_submit_audio_block(block, opus_buf, has_opus, wave_proto);
         }
     }
 
-    // Re-sample clock after synchronous L2CAP callbacks inside bt_submit_haptic_waveform to prevent uint32 underflow
+    // Re-sample clock after synchronous L2CAP callbacks inside bt_submit_audio_block to prevent uint32 underflow
     now_us = time_us_32();
 
     // Flush one clean 0x31 state packet when 0x36/0x39 audio-haptics ends so LEDs/triggers/classic rumble never stay stale
-    bool haptics_now = dsp_is_haptics_active();
+    bool haptics_now = dsp_is_haptics_active() || dsp_is_speaker_active();
     if (was_haptics_active && !haptics_now) {
         bt_request_state_update();
     }
@@ -1489,7 +1708,7 @@ void bt_poll() {
         }
     }
 
-    // Periodic 0x31 update at ~100 Hz while rumble active (or hybrid trigger updates)
+    // Periodic 0x31 update at ~100 Hz while rumble active, plus 1 Hz idle keepalive across all modes
     uint32_t interval_us = (g_haptic_mode == HapticMode::Mode31Synth) ? 10000u : 50000u;
     if (static_cast<int32_t>(now_us - last_state_send_us) >= static_cast<int32_t>(interval_us)) {
         if (g_haptic_mode == HapticMode::Mode31Synth || g_haptic_mode == HapticMode::Mode31Hybrid32) {
@@ -1502,6 +1721,29 @@ void bt_poll() {
                 state_send_pending = true;
                 request_intr_tx();
             }
+        } else if (!haptics_now && static_cast<uint32_t>(now_us - last_state_send_us) >= 1000000u) {
+            state_send_pending = true;
+            request_intr_tx();
+        }
+    }
+
+    // Toggle BT Mic transport cleanly when Windows USB Mic IN starts/stops
+    if (g_telemetry.usb_mic_streaming != prev_mic_stream_en) {
+        prev_mic_stream_en = g_telemetry.usb_mic_streaming;
+        send_mic_ctrl_once = true;
+        request_intr_tx();
+    }
+
+    // Standalone auto-sleep idle disconnect to save controller battery
+    if (g_dsp_config.idle_sleep_min > 0 && last_input_activity_us != 0 &&
+        acl_handle != HCI_CON_HANDLE_INVALID) {
+        uint64_t idle_limit_us = static_cast<uint64_t>(g_dsp_config.idle_sleep_min) * 60000000ULL;
+        uint64_t elapsed_us = static_cast<uint32_t>(now_us - last_input_activity_us);
+        if (elapsed_us >= idle_limit_us) {
+            console_printf("[SLEEP] Controller idle for %u min -> sleeping BT link\n", g_dsp_config.idle_sleep_min);
+            last_input_activity_us = now_us;
+            bt_disconnect_now();
+            return;
         }
     }
 
@@ -1520,7 +1762,7 @@ void bt_poll() {
         uint16_t t1y = static_cast<uint16_t>((b[38] >> 4) | (b[39] << 4));
         uint8_t bat = std::min<uint8_t>(b[52] & 0x0Fu, 10) * 10;
         uint8_t chg = (b[52] >> 4) & 0x0Fu;
-        console_printf("TELE,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%d,%d,%d,%d,%d,%d,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%lu,%u,%u,%u,%u,%u,%u\n",
+        console_printf("TELE,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%d,%d,%d,%d,%d,%d,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%lu,%u,%u,%u,%u,%u,%u,%u,%u\n",
                        rx_0x31_seen ? 1u : 0u,
                        b[0], b[1], b[2], b[3], b[4], b[5],
                        b[7], b[8], b[9], b[10],
@@ -1536,7 +1778,9 @@ void bt_poll() {
                        static_cast<unsigned>(g_usb_mode),
                        static_cast<unsigned>(g_dsp_config.impulse_mode),
                        g_dsp_config.impulse_strength_pct,
-                       g_telemetry.bt_interrupt_ready ? 1u : 0u);
+                       g_telemetry.bt_interrupt_ready ? 1u : 0u,
+                       g_telemetry.bt_rx_hz,
+                       g_telemetry.usb_speaker_streaming ? 1u : 0u);
     }
 }
 
