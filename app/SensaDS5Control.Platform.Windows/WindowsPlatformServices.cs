@@ -581,11 +581,13 @@ public sealed class WindowsPlatformServices : IPlatformServices
             var buf = report.Length == OutputReportLength ? report : ResizePad(report, OutputReportLength);
             try
             {
-                _stream.Write(buf, 0, buf.Length);
+                using var cts = new CancellationTokenSource(300);
+                _stream.WriteAsync(buf, 0, buf.Length, cts.Token).GetAwaiter().GetResult();
                 return true;
             }
             catch
             {
+                if (_disposed || _handle.IsInvalid || _handle.IsClosed) return false;
                 try { return HidD_SetOutputReport(_handle, buf, (uint)buf.Length); }
                 catch { return false; }
             }
