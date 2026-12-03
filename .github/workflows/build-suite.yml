@@ -8,7 +8,64 @@ on:
   workflow_dispatch:
 
 jobs:
+  determine-version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+      dotnet_version: ${{ steps.ver.outputs.dotnet_version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compute incremental version (1.0 -> 1.1 ... -> 1.9 -> 2.0)
+        id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess, pathlib
+
+          ref = os.environ.get("GITHUB_REF", "")
+          base_ver = pathlib.Path("VERSION").read_text().strip() if pathlib.Path("VERSION").exists() else "1.0"
+
+          def parse_mm(v):
+              m = re.match(r"^v?([1-9][0-9]*)\.([0-9]+)$", v.strip())
+              return (int(m.group(1)), int(m.group(2))) if m else None
+
+          versions = []
+          try:
+              out = subprocess.check_output(
+                  ["gh", "release", "list", "--repo", os.environ["GH_REPO"], "--limit", "100", "--json", "tagName"],
+                  text=True
+              )
+              for item in json.loads(out):
+                  mm = parse_mm(item.get("tagName", ""))
+                  if mm:
+                      versions.append(mm)
+          except Exception as e:
+              print("gh release list note:", e)
+
+          if ref == "refs/heads/release":
+              if not versions:
+                  mm = parse_mm(base_ver) or (1, 0)
+              else:
+                  hi = max(versions)
+                  mm = (hi[0] + 1, 0) if hi[1] >= 9 else (hi[0], hi[1] + 1)
+          else:
+              mm = max(versions) if versions else (parse_mm(base_ver) or (1, 0))
+
+          ver = f"{mm[0]}.{mm[1]}"
+          tag = f"v{ver}"
+          dotnet_ver = f"{ver}.0"
+          print(f"Resolved version={ver} tag={tag} dotnet_version={dotnet_ver}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+              fh.write(f"version={ver}\ntag={tag}\ndotnet_version={dotnet_ver}\n")
+          PY
+
   build-firmware:
+    needs: determine-version
     runs-on: ubuntu-latest
     env:
       PICO_SDK_REF: "2.3.0"
@@ -69,6 +126,7 @@ jobs:
             -DPICO_TINYUSB_PATH="${{ runner.temp }}/tinyusb" \
             -DPICO_OPUS_PATH="${{ runner.temp }}/opus" \
             -DPICO_BOARD=pico2_w \
+            -DSENSA_FW_VERSION="${{ needs.determine-version.outputs.version }}" \
             -DCMAKE_BUILD_TYPE=Release
           cmake --build build-fw -j
           arm-none-eabi-size build-fw/sensa-bridge.elf
@@ -76,7 +134,7 @@ jobs:
           mkdir -p dist-fw
           cp build-fw/sensa-bridge.uf2 dist-fw/SensaBridge.uf2
           cp build-fw/pico_flash_nuke.uf2 dist-fw/flash_nuke.uf2
-          grep -oP 'kFirmwareVersion\s*=\s*"\K[^"]+' firmware/src/sensa_state.h > dist-fw/fw_version.txt || echo "0.2.0" > dist-fw/fw_version.txt
+          printf "%s\n" "${{ needs.determine-version.outputs.version }}" > dist-fw/fw_version.txt
 
       - name: Upload Pico 2 W firmware artifacts
         uses: actions/upload-artifact@v4
@@ -85,7 +143,7 @@ jobs:
           path: dist-fw/*
 
   build-windows:
-    needs: build-firmware
+    needs: [determine-version, build-firmware]
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -107,6 +165,7 @@ jobs:
           dotnet publish app/SensaDS5Control.App/SensaDS5Control.App.csproj `
             -c Release -r win-x64 --self-contained true `
             -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:Version=${{ needs.determine-version.outputs.dotnet_version }} `
             -o dist-win
 
       - name: Package Portable ZIP
@@ -145,7 +204,7 @@ jobs:
 
   publish-release:
     if: github.ref == 'refs/heads/release'
-    needs: [build-firmware, build-windows]
+    needs: [determine-version, build-firmware, build-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write

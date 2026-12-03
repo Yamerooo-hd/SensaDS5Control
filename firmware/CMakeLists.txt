@@ -5,6 +5,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 set(PICO_BOARD pico2_w CACHE STRING "Board type")
+set(SENSA_FW_VERSION "1.0" CACHE STRING "Firmware version string")
 set(SYS_CLOCK_KHZ_VALUE 150000 CACHE STRING "RP2350 system clock in kHz")
 set(CYW43_PIO_CLOCK_DIV_VALUE 2 CACHE STRING "CYW43 PIO clock divider")
 
@@ -95,13 +96,18 @@ pico_add_linker_script_override_path(sensa-bridge
 )
 
 pico_set_program_name(sensa-bridge "SensaBridge")
-pico_set_program_version(sensa-bridge "0.2.0")
+pico_set_program_version(sensa-bridge "${SENSA_FW_VERSION}")
+
+file(WRITE "${SENSA_CYW43_GENERATED_DIR}/sensa_version.h"
+    "#pragma once\n#define SENSA_FW_VERSION \"${SENSA_FW_VERSION}\"\n"
+)
 
 pico_enable_stdio_uart(sensa-bridge 0)
 pico_enable_stdio_usb(sensa-bridge 0)
 
 target_include_directories(sensa-bridge PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
+    "${SENSA_CYW43_GENERATED_DIR}"
 )
 
 if(DEFINED PICO_OPUS_PATH AND EXISTS "${PICO_OPUS_PATH}/CMakeLists.txt")

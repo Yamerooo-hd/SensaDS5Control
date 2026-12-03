@@ -37,6 +37,14 @@
       <Setter Property="Padding" Value="16" />
     </Style>
 
+    <Style Selector="Border.hero">
+      <Setter Property="Background" Value="{DynamicResource CardBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource PillBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1.2" />
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="Padding" Value="18,16" />
+    </Style>
+
     <Style Selector="Border.subcard">
       <Setter Property="Background" Value="{DynamicResource CardAltBgBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
@@ -51,6 +59,26 @@
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="999" />
       <Setter Property="Padding" Value="10,4" />
+    </Style>
+
+    <Style Selector="TextBlock.eyebrow">
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="LetterSpacing" Value="1.1" />
+      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+    </Style>
+
+    <Style Selector="ScrollViewer.page">
+      <Setter Property="Padding" Value="0,0,14,0" />
+    </Style>
+
+    <Style Selector="ProgressBar">
+      <Setter Property="CornerRadius" Value="4" />
+    </Style>
+
+    <Style Selector="Button">
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Padding" Value="12,8" />
     </Style>
 
     <Style Selector="TextBlock.hdr">

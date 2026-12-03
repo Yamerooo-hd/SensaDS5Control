@@ -9,7 +9,13 @@
 
 namespace sensa {
 
-constexpr char const *kFirmwareVersion = "0.2.0";
+#if __has_include("sensa_version.h")
+#include "sensa_version.h"
+#endif
+#ifndef SENSA_FW_VERSION
+#define SENSA_FW_VERSION "1.0"
+#endif
+constexpr char const *kFirmwareVersion = SENSA_FW_VERSION;
 
 enum class UsbMode : uint8_t {
     DualSense = 0, // 054C:0CE6 DualSense (4ch Audio + HID + CDC)
