@@ -247,6 +247,13 @@ public partial class MainWindow : Window
             "15 Minutes",
             "30 Minutes",
         };
+        ConnectionModeCombo.ItemsSource = new[]
+        {
+            "Auto (Pico → USB / BT)",
+            "Pico 2 W Bridge Only",
+            "Direct: USB Wired",
+            "Direct: PC Bluetooth",
+        };
         RefreshProfileCombo();
         SidebarThemeCombo.ItemsSource = ThemeManager.Presets.Select(t => t.DisplayName).ToArray();
     }
@@ -256,6 +263,7 @@ public partial class MainWindow : Window
         int themeIdx = ThemeManager.Presets.ToList()
             .FindIndex(t => string.Equals(t.Id, _settings.ThemeId, StringComparison.OrdinalIgnoreCase));
         SidebarThemeCombo.SelectedIndex = themeIdx >= 0 ? themeIdx : 0;
+        ConnectionModeCombo.SelectedIndex = Math.Clamp(_settings.ConnectionMode, 0, 3);
 
         TouchMouseChk.IsChecked = _settings.TouchpadMouse;
         QuickTouchMouseBtn.IsChecked = _settings.TouchpadMouse;
@@ -376,6 +384,38 @@ public partial class MainWindow : Window
         _settings.Save();
     }
 
+    private void OnConnectionModeChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingUi) return;
+        int mode = Math.Clamp(ConnectionModeCombo.SelectedIndex, 0, 3);
+        _settings.ConnectionMode = mode;
+        _settings.Save();
+
+        if (mode == 1 && _direct.IsConnected)
+            _direct.Disconnect("Switched to Pico 2 W Bridge mode");
+        else if (mode is 2 or 3)
+        {
+            if (_pico.IsConnected) _pico.Disconnect("Switched to Direct controller mode", disconnectController: false);
+            if (_direct.IsConnected && ((mode == 2 && _direct.IsBluetooth) || (mode == 3 && !_direct.IsBluetooth)))
+                _direct.Disconnect("Switching direct transport");
+        }
+        _ = PollPicoUsbHotplugAsync();
+    }
+
+    private void OnOpenBluetoothSettingsClick(object? sender, RoutedEventArgs e) => _platform.OpenBluetoothSettings();
+
+    private DirectControllerProbe? PickDirectController(int mode)
+    {
+        var list = _platform.ProbeDirectControllers();
+        if (list.Count == 0) return null;
+        return mode switch
+        {
+            2 => list.FirstOrDefault(p => !p.IsBluetooth),
+            3 => list.FirstOrDefault(p => p.IsBluetooth),
+            _ => list.FirstOrDefault(p => !p.IsBluetooth) ?? list.FirstOrDefault()
+        };
+    }
+
     private async Task PollPicoUsbHotplugAsync()
     {
         if (_switchingUsbMode || _flashingBusy || Interlocked.CompareExchange(ref _hotplugBusy, 1, 0) != 0)
@@ -383,10 +423,12 @@ public partial class MainWindow : Window
 
         try
         {
+            int connMode = Math.Clamp(_settings.ConnectionMode, 0, 3);
             var probe = await Task.Run(() => _platform.ProbePicoHardware());
             UpdatePicoProbeCard(probe);
 
-            if (probe.State == PicoHardwareState.SensaBridgeActive && probe.ComPort != null)
+            bool allowPico = connMode is 0 or 1;
+            if (allowPico && probe.State == PicoHardwareState.SensaBridgeActive && probe.ComPort != null)
             {
                 if (_direct.IsConnected)
                     _direct.Disconnect("Switching to Pico 2 W bridge");
@@ -408,7 +450,14 @@ public partial class MainWindow : Window
             if (_pico.IsConnected || _pico.ActivePortName != null)
                 _pico.NotifyUsbRemoved();
 
-            var directProbe = await Task.Run(() => _platform.ProbeDirectController());
+            if (connMode == 1)
+            {
+                if (_direct.IsConnected)
+                    _direct.Disconnect("Pico-only mode active");
+                return;
+            }
+
+            var directProbe = await Task.Run(() => PickDirectController(connMode));
             if (directProbe == null)
             {
                 if (_direct.IsConnected)
@@ -594,20 +643,33 @@ public partial class MainWindow : Window
             return;
         }
 
+        int connMode = Math.Clamp(_settings.ConnectionMode, 0, 3);
         StatusText.Text = "Searching for Controller / Pico...";
-        var ports = await Task.Run(() => _platform.DiscoverPicoComPorts());
-        if (ports.Count > 0)
+        if (connMode is 0 or 1)
         {
-            await _pico.ConnectAsync(ports[0], wakeController: true);
-            return;
+            var ports = await Task.Run(() => _platform.DiscoverPicoComPorts());
+            if (ports.Count > 0)
+            {
+                await _pico.ConnectAsync(ports[0], wakeController: true);
+                return;
+            }
         }
 
-        var directProbe = await Task.Run(() => _platform.ProbeDirectController());
-        if (directProbe != null && await Task.Run(() => _direct.Connect(_platform, directProbe)))
-            return;
+        if (connMode != 1)
+        {
+            var directProbe = await Task.Run(() => PickDirectController(connMode));
+            if (directProbe != null && await Task.Run(() => _direct.Connect(_platform, directProbe)))
+                return;
+        }
 
         StatusText.Text = "No Device Found";
-        SubStatusText.Text = "Plug in Pico 2 W, plug controller USB Wired, or pair via Windows Bluetooth";
+        SubStatusText.Text = connMode switch
+        {
+            1 => "Plug Pico 2 W into USB (or change Connection Source)",
+            2 => "Plug controller via USB cable (or change Connection Source)",
+            3 => "Connect controller in Windows Bluetooth settings (click BT button)",
+            _ => "Plug Pico 2 W, controller USB cable, or pair via Windows Bluetooth"
+        };
         StatusDot.Fill = DotGray;
     }
 

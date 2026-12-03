@@ -83,6 +83,7 @@ public sealed class AppSettings
     public bool TouchpadTapToClick { get; set; }
     public bool GyroInvertY { get; set; }
     public int GyroActivationMode { get; set; }
+    public int ConnectionMode { get; set; } // 0=Auto, 1=Pico, 2=DirectUSB, 3=DirectBT
     public bool AutoSwitchProfiles { get; set; }
     public string ActiveProfileName { get; set; } = "Default";
     public List<ControllerProfile> Profiles { get; set; } = [];
