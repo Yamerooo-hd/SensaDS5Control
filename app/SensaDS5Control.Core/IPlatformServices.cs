@@ -38,7 +38,7 @@ public interface IPlatformServices
 {
     IReadOnlyList<string> DiscoverPicoComPorts();
     PicoHardwareProbe ProbePicoHardware();
-    DirectControllerProbe? ProbeDirectController();
+    IReadOnlyList<DirectControllerProbe> ProbeDirectControllers();
     IDirectDualSenseTransport? OpenDirectDualSense(DirectControllerProbe probe);
     Task<bool> TryEnterBootsel1200BaudAsync(string comPort, CancellationToken ct);
     void MoveMouseRelative(int dx, int dy);
@@ -51,5 +51,6 @@ public interface IPlatformServices
     void SetStartWithWindows(bool enabled, bool startMinimized = true);
     string? GetForegroundProcessName();
     void OpenSoundSettings();
+    void OpenBluetoothSettings();
     Task<string> FlashUf2ToPicoAsync(byte[] uf2Bytes, string uf2FileName, Action? sendBootselCommand, IProgress<string>? status, CancellationToken ct);
 }

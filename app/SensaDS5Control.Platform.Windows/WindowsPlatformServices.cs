@@ -38,14 +38,16 @@ public sealed class WindowsPlatformServices : IPlatformServices
         return new PicoHardwareProbe(PicoHardwareState.NotConnected, null, null);
     }
 
-    public DirectControllerProbe? ProbeDirectController()
+    public IReadOnlyList<DirectControllerProbe> ProbeDirectControllers()
     {
+        var results = new List<DirectControllerProbe>();
+        var picoParents = GetPicoCompositeDevInsts();
+
         HidD_GetHidGuid(out Guid hidGuid);
         nint devInfo = SetupDiGetClassDevs(ref hidGuid, null, nint.Zero, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
         if (devInfo == nint.Zero || devInfo == new nint(-1))
-            return null;
+            return results;
 
-        DirectControllerProbe? btFallback = null;
         try
         {
             var ifaceData = new SP_DEVICE_INTERFACE_DATA { cbSize = (uint)Marshal.SizeOf<SP_DEVICE_INTERFACE_DATA>() };
@@ -55,11 +57,12 @@ public sealed class WindowsPlatformServices : IPlatformServices
                 if (reqSize <= 4) continue;
 
                 string? path = null;
+                var devData = new SP_DEVINFO_DATA { cbSize = (uint)Marshal.SizeOf<SP_DEVINFO_DATA>() };
                 nint detailBuf = Marshal.AllocHGlobal(reqSize);
                 try
                 {
                     Marshal.WriteInt32(detailBuf, nint.Size == 8 ? 8 : 6);
-                    if (SetupDiGetDeviceInterfaceDetail(devInfo, ref ifaceData, detailBuf, reqSize, out _, nint.Zero))
+                    if (SetupDiGetDeviceInterfaceDetailWithInfo(devInfo, ref ifaceData, detailBuf, reqSize, out _, ref devData))
                         path = Marshal.PtrToStringUni(detailBuf + 4);
                 }
                 finally
@@ -67,9 +70,19 @@ public sealed class WindowsPlatformServices : IPlatformServices
                     Marshal.FreeHGlobal(detailBuf);
                 }
                 if (string.IsNullOrEmpty(path)) continue;
-                if (!path.Contains("vid_054c", StringComparison.OrdinalIgnoreCase)) continue;
-                if (!path.Contains("pid_0ce6", StringComparison.OrdinalIgnoreCase) &&
-                    !path.Contains("pid_0df2", StringComparison.OrdinalIgnoreCase)) continue;
+                // Matches both USB ("vid_054c&pid_0ce6") and Windows BTHENUM ("vid&0002054c_pid&0ce6")
+                if (!path.Contains("054c", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!path.Contains("0ce6", StringComparison.OrdinalIgnoreCase) &&
+                    !path.Contains("0df2", StringComparison.OrdinalIgnoreCase)) continue;
+
+                if (picoParents.Count > 0 && devData.DevInst != 0)
+                {
+                    if (CM_Get_Parent(out uint p1, devData.DevInst, 0) == 0)
+                    {
+                        if (picoParents.Contains(p1)) continue;
+                        if (CM_Get_Parent(out uint p2, p1, 0) == 0 && picoParents.Contains(p2)) continue;
+                    }
+                }
 
                 using var h = CreateFileW(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nint.Zero, OPEN_EXISTING, 0, nint.Zero);
                 if (h.IsInvalid) continue;
@@ -96,24 +109,54 @@ public sealed class WindowsPlatformServices : IPlatformServices
                     if (!string.IsNullOrWhiteSpace(s)) prod = s;
                 }
 
-                var found = new DirectControllerProbe(
-                    DevicePath: path,
-                    DisplayName: $"{prod} ({(isBt ? "PC Bluetooth" : "USB Wired")})",
-                    IsBluetooth: isBt,
-                    VendorId: attr.VendorID,
-                    ProductId: attr.ProductID,
-                    InputReportLength: caps.InputReportByteLength,
-                    OutputReportLength: caps.OutputReportByteLength);
-
-                if (!isBt) return found; // Prefer USB wired if both USB & BT are active
-                btFallback ??= found;
+                if (results.All(r => !string.Equals(r.DevicePath, path, StringComparison.OrdinalIgnoreCase)))
+                {
+                    results.Add(new DirectControllerProbe(
+                        DevicePath: path,
+                        DisplayName: $"{prod} ({(isBt ? "PC Bluetooth" : "USB Wired")})",
+                        IsBluetooth: isBt,
+                        VendorId: attr.VendorID,
+                        ProductId: attr.ProductID,
+                        InputReportLength: caps.InputReportByteLength,
+                        OutputReportLength: caps.OutputReportByteLength));
+                }
             }
         }
         finally
         {
             SetupDiDestroyDeviceInfoList(devInfo);
         }
-        return btFallback;
+        return results;
+    }
+
+    private static HashSet<uint> GetPicoCompositeDevInsts()
+    {
+        var parents = new HashSet<uint>();
+        nint devInfo = SetupDiGetClassDevs(ref GuidDevInterfaceComPort, null, nint.Zero, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+        if (devInfo == nint.Zero || devInfo == new nint(-1))
+            return parents;
+        try
+        {
+            var devData = new SP_DEVINFO_DATA { cbSize = (uint)Marshal.SizeOf<SP_DEVINFO_DATA>() };
+            var idBuf = new char[512];
+            for (uint idx = 0; SetupDiEnumDeviceInfo(devInfo, idx, ref devData); idx++)
+            {
+                if (!SetupDiGetDeviceInstanceId(devInfo, ref devData, idBuf, idBuf.Length, out int len) || len <= 0)
+                    continue;
+                var instanceId = new string(idBuf, 0, Math.Min(len, idBuf.Length)).TrimEnd('\0');
+                if (instanceId.Contains("VID_054C&PID_0CE6", StringComparison.OrdinalIgnoreCase) ||
+                    instanceId.Contains("VID_1209&PID_DB05", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (CM_Get_Parent(out uint p, devData.DevInst, 0) == 0 && p != 0)
+                        parents.Add(p);
+                }
+            }
+        }
+        finally
+        {
+            SetupDiDestroyDeviceInfoList(devInfo);
+        }
+        return parents;
     }
 
     public IDirectDualSenseTransport? OpenDirectDualSense(DirectControllerProbe probe)
@@ -294,6 +337,15 @@ public sealed class WindowsPlatformServices : IPlatformServices
         {
             return null;
         }
+    }
+
+    public void OpenBluetoothSettings()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("ms-settings:bluetooth") { UseShellExecute = true });
+        }
+        catch { }
     }
 
     public void OpenSoundSettings()
@@ -625,6 +677,15 @@ public sealed class WindowsPlatformServices : IPlatformServices
         nint deviceInfoSet, ref SP_DEVICE_INTERFACE_DATA deviceInterfaceData,
         nint deviceInterfaceDetailData, int deviceInterfaceDetailDataSize,
         out int requiredSize, nint deviceInfoData);
+
+    [DllImport("setupapi.dll", EntryPoint = "SetupDiGetDeviceInterfaceDetailW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool SetupDiGetDeviceInterfaceDetailWithInfo(
+        nint deviceInfoSet, ref SP_DEVICE_INTERFACE_DATA deviceInterfaceData,
+        nint deviceInterfaceDetailData, int deviceInterfaceDetailDataSize,
+        out int requiredSize, ref SP_DEVINFO_DATA deviceInfoData);
+
+    [DllImport("cfgmgr32.dll")]
+    private static extern int CM_Get_Parent(out uint pdnDevInst, uint dnDevInst, uint ulFlags);
 
     [DllImport("hid.dll")]
     private static extern void HidD_GetHidGuid(out Guid hidGuid);
