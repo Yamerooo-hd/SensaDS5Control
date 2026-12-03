@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO.Ports;
 using System.Text;
 
@@ -8,6 +9,8 @@ public sealed class PicoBridgeClient : IDisposable
     private SerialPort? _port;
     private CancellationTokenSource? _rxCts;
     private readonly object _txLock = new();
+    private readonly ConcurrentQueue<string> _txQueue = new();
+    private readonly SemaphoreSlim _txSignal = new(0);
     private long _sessionGen;
 
     public bool IsConnected => _port is { IsOpen: true };
@@ -55,9 +58,11 @@ public sealed class PicoBridgeClient : IDisposable
                     _port = sp;
                     _rxCts = cts;
                     ActivePortName = portName;
+                    while (_txQueue.TryDequeue(out _)) { }
 
                     ConnectionChanged?.Invoke(true, portName);
                     _ = Task.Run(() => ReadLoopAsync(gen, sp, cts.Token));
+                    _ = Task.Run(() => TxLoopAsync(gen, sp, cts.Token));
                     SendCommand("tele 1");
                     SendCommand("getcfg");
                     if (wakeController) SendCommand("reconnect");
@@ -154,12 +159,28 @@ public sealed class PicoBridgeClient : IDisposable
     {
         var sp = _port;
         if (sp is not { IsOpen: true }) return;
-        lock (_txLock)
+        while (_txQueue.Count > 64 && _txQueue.TryDequeue(out _)) { }
+        _txQueue.Enqueue(cmd);
+        try { _txSignal.Release(); } catch { }
+    }
+
+    private async Task TxLoopAsync(long gen, SerialPort sp, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested && Volatile.Read(ref _sessionGen) == gen && sp.IsOpen)
         {
             try
             {
-                if (sp.IsOpen) SendRaw(sp, cmd);
+                await _txSignal.WaitAsync(ct);
+                while (!ct.IsCancellationRequested && Volatile.Read(ref _sessionGen) == gen && sp.IsOpen &&
+                       _txQueue.TryDequeue(out var cmd))
+                {
+                    lock (_txLock)
+                    {
+                        if (sp.IsOpen) SendRaw(sp, cmd);
+                    }
+                }
             }
+            catch (OperationCanceledException) { break; }
             catch (Exception ex)
             {
                 LogLineReceived?.Invoke($"[APP] Write error: {ex.Message}");

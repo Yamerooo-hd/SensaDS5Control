@@ -8,6 +8,8 @@ public sealed class DirectDualSenseClient : IDisposable
     private IDirectDualSenseTransport? _transport;
     private CancellationTokenSource? _cts;
     private readonly object _txLock = new();
+    private readonly SemaphoreSlim _txSignal = new(0);
+    private volatile bool _txForceInit;
     private long _sessionGen;
     private byte _btSeq;
 
@@ -64,13 +66,9 @@ public sealed class DirectDualSenseClient : IDisposable
 
         ConnectionChanged?.Invoke(true, probe.DisplayName);
 
-        if (transport.IsBluetooth)
-        {
-            TryUnlockBluetoothFullMode(transport);
-        }
-        FlushOutputState(forceHapticsInit: transport.IsBluetooth);
-
         _ = Task.Run(() => ReadLoopAsync(gen, transport, cts.Token));
+        _ = Task.Run(() => TxLoopAsync(gen, transport, cts.Token));
+        RequestFlush(forceHapticsInit: transport.IsBluetooth);
         return true;
     }
 
@@ -100,11 +98,40 @@ public sealed class DirectDualSenseClient : IDisposable
 
         if (tr != null)
         {
-            try { tr.Dispose(); } catch { }
+            Task.Run(() => { try { tr.Dispose(); } catch { } });
         }
 
         if (wasOpen)
             ConnectionChanged?.Invoke(false, reason);
+    }
+
+    private void RequestFlush(bool forceHapticsInit = false)
+    {
+        if (forceHapticsInit) _txForceInit = true;
+        if (_transport is not { IsOpen: true }) return;
+        if (_txSignal.CurrentCount == 0)
+        {
+            try { _txSignal.Release(); } catch { }
+        }
+    }
+
+    private async Task TxLoopAsync(long gen, IDirectDualSenseTransport transport, CancellationToken ct)
+    {
+        if (transport.IsBluetooth)
+            TryUnlockBluetoothFullMode(transport);
+
+        while (!ct.IsCancellationRequested && Volatile.Read(ref _sessionGen) == gen && transport.IsOpen)
+        {
+            try
+            {
+                await _txSignal.WaitAsync(ct);
+                bool forceInit = _txForceInit;
+                _txForceInit = false;
+                FlushOutputState(forceInit);
+            }
+            catch (OperationCanceledException) { break; }
+            catch { }
+        }
     }
 
     private void TryUnlockBluetoothFullMode(IDirectDualSenseTransport transport)
@@ -153,7 +180,7 @@ public sealed class DirectDualSenseClient : IDisposable
                     unlockRetries--;
                     lastUnlockRetryMs = now;
                     TryUnlockBluetoothFullMode(transport);
-                    FlushOutputState(forceHapticsInit: true);
+                    RequestFlush(forceHapticsInit: true);
                 }
 
                 if (TryBuildTelemetry(buf, n, transport.IsBluetooth, out var sample))
@@ -245,31 +272,31 @@ public sealed class DirectDualSenseClient : IDisposable
         _ledR = r;
         _ledG = g;
         _ledB = b;
-        FlushOutputState();
+        RequestFlush();
     }
 
     public void SetLedAuto()
     {
         _ledOverride = false;
-        FlushOutputState();
+        RequestFlush();
     }
 
     public void SetMicLed(byte mode)
     {
         _micLedMode = (byte)Math.Clamp((int)mode, 0, 2);
-        FlushOutputState();
+        RequestFlush();
     }
 
     public void SetSpeakerVolume(int volPct)
     {
         _speakerVolPct = (byte)Math.Clamp(volPct, 0, 100);
-        FlushOutputState();
+        RequestFlush();
     }
 
     public void SetSpeakerGain(int gain1to7)
     {
         _speakerGain = (byte)Math.Clamp(gain1to7, 1, 7);
-        FlushOutputState();
+        RequestFlush();
     }
 
     public void SetTrigger(string side, TriggerPresetKind kind, byte start, byte end, byte force, byte freqHz)
@@ -289,7 +316,7 @@ public sealed class DirectDualSenseClient : IDisposable
             if (isRight) { Array.Copy(block, _trigR, 11); _trigROverride = true; _pendingResetTrigR = false; }
             if (isLeft) { Array.Copy(block, _trigL, 11); _trigLOverride = true; _pendingResetTrigL = false; }
         }
-        FlushOutputState();
+        RequestFlush();
     }
 
     public void TriggerTestPulse(int r, int l, int ms)
@@ -298,7 +325,7 @@ public sealed class DirectDualSenseClient : IDisposable
         _rumbleL = (byte)Math.Clamp(l, 0, 255);
         int dur = Math.Clamp(ms, 50, 3000);
         _rumbleUntilMs = Environment.TickCount64 + dur;
-        FlushOutputState();
+        RequestFlush();
 
         _rumbleTimer?.Dispose();
         _rumbleTimer = new Timer(_ =>
@@ -307,7 +334,7 @@ public sealed class DirectDualSenseClient : IDisposable
             {
                 _rumbleR = 0;
                 _rumbleL = 0;
-                FlushOutputState();
+                RequestFlush();
                 var t = Interlocked.Exchange(ref _rumbleTimer, null);
                 try { t?.Dispose(); } catch { }
             }

@@ -38,6 +38,7 @@ public partial class MainWindow : Window
 
     private volatile bool _logDirty;
     private int _uiTelemetryPending;
+    private long _lastUiTelemetryMs;
     private int _hotplugBusy;
     private bool _wasMicBtn;
     private volatile bool _syncMicButton = true;
@@ -54,6 +55,10 @@ public partial class MainWindow : Window
     private static readonly IBrush DotGreen = new SolidColorBrush(Color.Parse("#22C55E"));
     private static readonly IBrush DotAmber = new SolidColorBrush(Color.Parse("#F59E0B"));
     private static readonly IBrush DotGray = new SolidColorBrush(Color.Parse("#64748B"));
+    private static readonly IBrush BatLowBrush = new SolidColorBrush(Color.Parse("#F87171"));
+    private static readonly IBrush BatNormalBrush = new SolidColorBrush(Color.Parse("#CBD5E1"));
+    private static readonly IBrush StreamActiveBrush = new SolidColorBrush(Color.Parse("#38BDF8"));
+    private static readonly IBrush StreamIdleBrush = new SolidColorBrush(Color.Parse("#8896AE"));
 
     public MainWindow() : this(AppSettings.Load(), false) { }
 
@@ -72,6 +77,7 @@ public partial class MainWindow : Window
         FwBundledBadgeTxt.Text = $"Bundled FW: v{BundledFirmware.Version}";
 
         InitializeTrayIcon();
+        Program.RestoreRequested += RestoreFromTray;
         Opened += (_, _) =>
         {
             if (_startMinimized)
@@ -146,11 +152,15 @@ public partial class MainWindow : Window
     {
         Dispatcher.UIThread.Post(() =>
         {
-            Show();
+            if (_reallyClosing) return;
+            if (!IsVisible)
+                Show();
             if (WindowState == WindowState.Minimized)
                 WindowState = WindowState.Normal;
+            Topmost = true;
             Activate();
-        });
+            Topmost = false;
+        }, DispatcherPriority.Send);
     }
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
@@ -249,7 +259,7 @@ public partial class MainWindow : Window
         };
         ConnectionModeCombo.ItemsSource = new[]
         {
-            "Auto (Pico → USB / BT)",
+            "Auto (All Links)",
             "Pico 2 W Bridge Only",
             "Direct: USB Wired",
             "Direct: PC Bluetooth",
@@ -997,12 +1007,25 @@ public partial class MainWindow : Window
         bool micPressedEdge = s.BtControllerReady && _syncMicButton && s.MicMuteBtn && !_wasMicBtn;
         _wasMicBtn = s.BtControllerReady && s.MicMuteBtn;
 
-        if (!micPressedEdge && Interlocked.Exchange(ref _uiTelemetryPending, 1) != 0)
+        long nowMs = Environment.TickCount64;
+        if (!micPressedEdge && nowMs - Volatile.Read(ref _lastUiTelemetryMs) < 33)
             return;
+
+        if (!micPressedEdge)
+        {
+            if (Interlocked.Exchange(ref _uiTelemetryPending, 1) != 0)
+                return;
+        }
+        else
+        {
+            Interlocked.Exchange(ref _uiTelemetryPending, 1);
+        }
 
         Dispatcher.UIThread.Post(() =>
         {
-            Interlocked.Exchange(ref _uiTelemetryPending, 0);
+            try
+            {
+            Volatile.Write(ref _lastUiTelemetryMs, Environment.TickCount64);
             bool viaPico = _pico.IsConnected;
             bool viaDirect = !viaPico && _direct.IsConnected;
             if (!viaPico && !viaDirect) return;
@@ -1038,7 +1061,7 @@ public partial class MainWindow : Window
                 StatusText.Text = $"Direct ({modeLabel})";
                 PortBadgeTxt.Text = modeLabel;
                 BatteryBadgeTxt.Text = s.FullMode0x31 ? (lowBat ? $"Bat: {s.BatteryPct}% LOW!" : $"Bat: {s.BatteryPct}%{chgTag}") : "Short 0x01";
-                BatteryBadgeTxt.Foreground = lowBat ? Brush.Parse("#F87171") : Brush.Parse("#CBD5E1");
+                BatteryBadgeTxt.Foreground = lowBat ? BatLowBrush : BatNormalBrush;
                 if (_trayIcon != null)
                 {
                     _trayIcon.ToolTipText = s.FullMode0x31
@@ -1073,7 +1096,7 @@ public partial class MainWindow : Window
             StatusText.Text = btNow ? $"Sensa Active ({usbShort})" : "Pico Ready — Turn on Sensa";
             PortBadgeTxt.Text = $"{_pico.ActivePortName ?? "USB"} • {usbShort}";
             BatteryBadgeTxt.Text = btNow ? (s.FullMode0x31 ? (lowBat ? $"Bat: {s.BatteryPct}% LOW!" : $"Bat: {s.BatteryPct}%{chgTag}") : "Short 0x01") : "BT Idle";
-            BatteryBadgeTxt.Foreground = lowBat ? Brush.Parse("#F87171") : Brush.Parse("#CBD5E1");
+            BatteryBadgeTxt.Foreground = lowBat ? BatLowBrush : BatNormalBrush;
             if (_trayIcon != null)
             {
                 _trayIcon.ToolTipText = btNow && s.FullMode0x31
@@ -1081,7 +1104,7 @@ public partial class MainWindow : Window
                     : $"SensaDS5Control — {usbShort} • {(btNow ? "Active" : "BT Idle")}";
             }
             SpeakerStreamBadgeTxt.Text = s.UsbSpeakerStreaming ? "USB Audio Stream: Active" : "USB Audio Stream: Idle";
-            SpeakerStreamBadgeTxt.Foreground = s.UsbSpeakerStreaming ? Brush.Parse("#38BDF8") : Brush.Parse("#8896AE");
+            SpeakerStreamBadgeTxt.Foreground = s.UsbSpeakerStreaming ? StreamActiveBrush : StreamIdleBrush;
             if (btNow)
             {
                 PairingLiveStateTxt.Text = "✓ Sensa Paired & Connected";
@@ -1124,7 +1147,12 @@ public partial class MainWindow : Window
             DashControllerDiagram.UpdateTelemetry(s, _settings.LedR, _settings.LedG, _settings.LedB, _settings.LedOverride);
             if (_activeNavIndex == 3)
                 UpdateTesterPage(s);
-        });
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _uiTelemetryPending, 0);
+            }
+        }, DispatcherPriority.Background);
     }
 
     private void UpdateTesterPage(TelemetrySample s)
@@ -1942,6 +1970,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        Program.RestoreRequested -= RestoreFromTray;
         if (_trayIcon != null)
         {
             _trayIcon.IsVisible = false;

@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Avalonia;
 
 namespace SensaDS5Control.App;
@@ -6,15 +5,9 @@ namespace SensaDS5Control.App;
 internal static class Program
 {
     private static Mutex? _singleInstanceMutex;
+    private static EventWaitHandle? _showEvent;
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern nint FindWindow(string? lpClassName, string lpWindowName);
-
-    [DllImport("user32.dll")]
-    private static extern bool ShowWindow(nint hWnd, int nCmdShow);
-
-    [DllImport("user32.dll")]
-    private static extern bool SetForegroundWindow(nint hWnd);
+    public static event Action? RestoreRequested;
 
     [STAThread]
     public static void Main(string[] args)
@@ -22,15 +15,22 @@ internal static class Program
         _singleInstanceMutex = new Mutex(true, @"Local\SensaDS5Control_SingleInstance", out bool createdNew);
         if (!createdNew)
         {
-            nint existing = FindWindow(null, "SensaDS5Control — Cosmic Byte Sensa Wireless Suite");
-            if (existing != nint.Zero)
+            try
             {
-                ShowWindow(existing, 5); // SW_SHOW (un-hides tray-minimized window)
-                ShowWindow(existing, 9); // SW_RESTORE
-                SetForegroundWindow(existing);
+                using var ev = EventWaitHandle.OpenExisting(@"Local\SensaDS5Control_ShowEvent");
+                ev.Set();
             }
+            catch { }
             return;
         }
+
+        _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\SensaDS5Control_ShowEvent");
+        var waitHandle = ThreadPool.RegisterWaitForSingleObject(
+            _showEvent,
+            (_, _) => RestoreRequested?.Invoke(),
+            null,
+            Timeout.Infinite,
+            executeOnlyOnce: false);
 
         try
         {
@@ -38,6 +38,8 @@ internal static class Program
         }
         finally
         {
+            waitHandle.Unregister(null);
+            _showEvent?.Dispose();
             _singleInstanceMutex?.ReleaseMutex();
             _singleInstanceMutex?.Dispose();
         }
