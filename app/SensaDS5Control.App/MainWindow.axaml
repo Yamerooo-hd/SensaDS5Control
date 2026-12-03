@@ -4,7 +4,7 @@
         x:Class="SensaDS5Control.App.MainWindow"
         Title="SensaDS5Control — Cosmic Byte Sensa Wireless Suite"
         Icon="/Assets/app_icon.ico"
-        Width="1150" Height="750" MinWidth="940" MinHeight="640"
+        Width="1220" Height="800" MinWidth="1000" MinHeight="700"
         KeyDown="OnWindowKeyDown"
         Background="{DynamicResource AppBgBrush}">
 
@@ -13,9 +13,9 @@
     <Border Grid.Column="0" Background="{DynamicResource SidebarBgBrush}"
             BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,1,0" Padding="15">
       <DockPanel>
-        <StackPanel DockPanel.Dock="Top" Spacing="13">
-          <!-- Brand Header with 2D Cosmic Byte Sensa Art Logo -->
-          <StackPanel Orientation="Horizontal" Spacing="11" Margin="2,2,2,2">
+        <StackPanel DockPanel.Dock="Top" Spacing="12">
+          <!-- Brand Header -->
+          <StackPanel Orientation="Horizontal" Spacing="11" Margin="2,2,2,0">
             <Border Width="44" Height="44" CornerRadius="11" ClipToBounds="True"
                     BorderBrush="{DynamicResource PillBorderBrush}" BorderThickness="1">
               <Image Source="/Assets/app_logo.png" Width="44" Height="44" Stretch="UniformToFill" />
@@ -29,8 +29,8 @@
           </StackPanel>
 
           <!-- Auto-Connect Status Card -->
-          <Border Classes="subcard">
-            <StackPanel Spacing="8">
+          <Border Classes="subcard" Padding="11,10">
+            <StackPanel Spacing="7">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <Ellipse x:Name="StatusDot" Width="10" Height="10" Fill="#64748B" VerticalAlignment="Center" />
                 <TextBlock x:Name="StatusText" Text="Searching for Pico..." FontWeight="SemiBold" FontSize="13"
@@ -38,10 +38,10 @@
               </StackPanel>
               <TextBlock x:Name="SubStatusText" Classes="dim" Text="Plug Pico 2 W into USB (Auto-Connect)" TextWrapping="Wrap" />
               <WrapPanel Orientation="Horizontal">
-                <Border Classes="pill" Margin="0,0,6,4">
+                <Border Classes="pill" Margin="0,0,6,3">
                   <TextBlock x:Name="PortBadgeTxt" Text="USB: --" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
                 </Border>
-                <Border Classes="pill" Margin="0,0,0,4">
+                <Border Classes="pill" Margin="0,0,0,3">
                   <TextBlock x:Name="BatteryBadgeTxt" Text="Bat: --" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
                 </Border>
               </WrapPanel>
@@ -51,46 +51,57 @@
           </Border>
 
           <!-- Navigation Rail -->
-          <TextBlock Text="CONTROL CENTER" FontSize="10" FontWeight="Bold" LetterSpacing="1.1"
-                     Foreground="{DynamicResource TextMutedBrush}" Margin="6,2,0,0" />
-          <StackPanel Spacing="3">
-            <Button x:Name="NavDashBtn" Classes="nav active" Click="OnNavClick" Tag="0">
+          <TextBlock Classes="eyebrow" Text="CONTROL CENTER" Margin="6,2,0,0" />
+          <StackPanel Spacing="2">
+            <Button x:Name="NavDashBtn" Classes="nav active" Click="OnNavClick" Tag="0" AutomationProperties.Name="Overview">
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <PathIcon Width="16" Height="16" Data="M 3,13 L 11,13 L 11,3 L 3,3 Z M 3,21 L 11,21 L 11,15 L 3,15 Z M 13,21 L 21,21 L 21,11 L 13,11 Z M 13,3 L 13,9 L 21,9 L 21,3 Z" />
-                <TextBlock Text="Dashboard" VerticalAlignment="Center" />
+                <TextBlock Text="Overview" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
-            <Button x:Name="NavTesterBtn" Classes="nav" Click="OnNavClick" Tag="1">
+            <Button x:Name="NavInputBtn" Classes="nav" Click="OnNavClick" Tag="1" AutomationProperties.Name="Sticks &amp; Motion">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <PathIcon Width="16" Height="16" Data="M 12,2 A 10,10 0 1 0 22,12 A 10,10 0 0 0 12,2 Z M 12,7 A 5,5 0 1 1 7,12 A 5,5 0 0 1 12,7 Z" />
+                <TextBlock Text="Sticks &amp; Motion" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button x:Name="NavProfilesBtn" Classes="nav" Click="OnNavClick" Tag="2" AutomationProperties.Name="Profiles &amp; System">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <PathIcon Width="16" Height="16" Data="M 4,6 H 20 V 8 H 4 Z M 4,11 H 20 V 13 H 4 Z M 4,16 H 14 V 18 H 4 Z" />
+                <TextBlock Text="Profiles &amp; System" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button x:Name="NavTesterBtn" Classes="nav" Click="OnNavClick" Tag="3" AutomationProperties.Name="Controller Tester">
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <PathIcon Width="16" Height="16" Data="M 6,6 C 3.5,6 2,8.5 1.5,12 L 0.5,18 C 0.3,20.2 1.8,21.5 3.4,21.5 C 4.8,21.5 6,19.8 7,17 L 9.5,15.5 L 14.5,15.5 L 17,17 C 18,19.8 19.2,21.5 20.6,21.5 C 22.2,21.5 23.7,20.2 23.5,18 L 22.5,12 C 22,8.5 20.5,6 18,6 Z" />
                 <TextBlock Text="Controller Tester" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
-            <Button x:Name="NavHapticsBtn" Classes="nav" Click="OnNavClick" Tag="2">
+            <Button x:Name="NavHapticsBtn" Classes="nav" Click="OnNavClick" Tag="4" AutomationProperties.Name="Haptics &amp; Audio">
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <PathIcon Width="16" Height="16" Data="M 7,18 L 9,18 L 9,6 L 7,6 Z M 11,22 L 13,22 L 13,2 L 11,2 Z M 3,14 L 5,14 L 5,10 L 3,10 Z M 15,18 L 17,18 L 17,6 L 15,6 Z M 19,14 L 21,14 L 21,10 L 19,10 Z" />
-                <TextBlock Text="Haptics &amp; Rumble" VerticalAlignment="Center" />
+                <TextBlock Text="Haptics &amp; Audio" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
-            <Button x:Name="NavTriggersBtn" Classes="nav" Click="OnNavClick" Tag="3">
+            <Button x:Name="NavTriggersBtn" Classes="nav" Click="OnNavClick" Tag="5" AutomationProperties.Name="Adaptive Triggers">
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <PathIcon Width="16" Height="16" Data="M 13,2 L 3,14 L 12,14 L 11,22 L 21,10 L 12,10 Z" />
                 <TextBlock Text="Adaptive Triggers" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
-            <Button x:Name="NavLightingBtn" Classes="nav" Click="OnNavClick" Tag="4">
+            <Button x:Name="NavLightingBtn" Classes="nav" Click="OnNavClick" Tag="6" AutomationProperties.Name="Lighting &amp; Mic">
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <PathIcon Width="16" Height="16" Data="M 12,2 A 7,7 0 0 0 7,14 L 8,17 L 16,17 L 17,14 A 7,7 0 0 0 12,2 Z M 9,20 L 15,20 L 15,22 L 9,22 Z" />
                 <TextBlock Text="Lighting, Theme &amp; Mic" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
-            <Button x:Name="NavFirmwareBtn" Classes="nav" Click="OnNavClick" Tag="5">
+            <Button x:Name="NavFirmwareBtn" Classes="nav" Click="OnNavClick" Tag="7" AutomationProperties.Name="Firmware &amp; Pico">
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <PathIcon Width="16" Height="16" Data="M 7,2 L 17,2 L 19,5 L 19,19 L 17,22 L 7,22 L 5,19 L 5,5 Z M 9,7 L 15,7 L 15,11 L 9,11 Z M 9,14 L 15,14 L 15,16 L 9,16 Z" />
                 <TextBlock Text="Firmware &amp; Pico" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
-            <Button x:Name="NavConsoleBtn" Classes="nav" Click="OnNavClick" Tag="6" IsVisible="False">
+            <Button x:Name="NavConsoleBtn" Classes="nav" Click="OnNavClick" Tag="8" IsVisible="False" AutomationProperties.Name="Dev Console">
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <PathIcon Width="16" Height="16" Data="M 4,4 L 20,4 A 2,2 0 0 1 22,6 L 22,18 A 2,2 0 0 1 20,20 L 4,20 A 2,2 0 0 1 2,18 L 2,6 A 2,2 0 0 1 4,4 Z M 6,9 L 10,12 L 6,15 M 12,15 L 18,15" />
                 <TextBlock Text="Dev Console" VerticalAlignment="Center" />
@@ -100,11 +111,10 @@
         </StackPanel>
 
         <!-- Sidebar Bottom Quick Controls & Theme Picker -->
-        <StackPanel DockPanel.Dock="Bottom" VerticalAlignment="Bottom" Spacing="7" Margin="0,12,0,0">
+        <StackPanel DockPanel.Dock="Bottom" VerticalAlignment="Bottom" Spacing="6" Margin="0,10,0,0">
           <Border Classes="subcard" Padding="10,8">
             <StackPanel Spacing="5">
-              <TextBlock Text="APP THEME" FontSize="10" FontWeight="Bold" LetterSpacing="1.0"
-                         Foreground="{DynamicResource TextMutedBrush}" />
+              <TextBlock Classes="eyebrow" Text="APP THEME" />
               <ComboBox x:Name="SidebarThemeCombo" HorizontalAlignment="Stretch"
                         SelectionChanged="OnThemeComboChanged" />
             </StackPanel>
@@ -118,30 +128,35 @@
     </Border>
 
     <!-- ==================== MAIN CONTENT WORKSPACE ==================== -->
-    <Grid Grid.Column="1" Margin="22,18">
-      <!-- PAGE 0: DASHBOARD (Clean Player View) -->
-      <ScrollViewer x:Name="Page0" IsVisible="True">
+    <Grid Grid.Column="1" Margin="24,18,14,18">
+
+      <!-- PAGE 0: OVERVIEW (Clean, Clutter-Free Hero + Core Mode Controls) -->
+      <ScrollViewer x:Name="Page0" Classes="page" IsVisible="True">
         <StackPanel Spacing="14">
-          <Grid ColumnDefinitions="*,Auto">
+          <Grid ColumnDefinitions="*,Auto,Auto">
             <StackPanel Spacing="2">
-              <TextBlock Classes="title" Text="Overview &amp; USB Identity" />
-              <TextBlock Classes="dim" Text="DualSense / Xbox 360 mode switcher, mouse mapping, stick deadzone &amp; Impulse Triggers." />
+              <TextBlock Classes="title" Text="Controller Overview" />
+              <TextBlock Classes="dim" Text="Live wireless bridge status, USB personality, and universal hardware polling rate." />
             </StackPanel>
-            <Border Grid.Column="1" Classes="pill" VerticalAlignment="Center" Padding="12,6">
+            <Border Grid.Column="1" Classes="pill" VerticalAlignment="Center" Padding="12,6" Margin="0,0,8,0">
+              <TextBlock x:Name="AppReleaseBadgeTxt" Text="v1.0 • Checking..." FontSize="12" FontWeight="SemiBold"
+                         Foreground="{DynamicResource TextSecondaryBrush}" />
+            </Border>
+            <Border Grid.Column="2" Classes="pill" VerticalAlignment="Center" Padding="12,6">
               <TextBlock x:Name="HeroModePill" Text="Mode: DualSense" FontSize="12" FontWeight="SemiBold"
                          Foreground="{DynamicResource NavActiveFgBrush}" />
             </Border>
           </Grid>
 
-          <!-- Hero Card: Live Adaptive DualSense / Xbox Controller Preview + Telemetry -->
-          <Border Classes="card">
-            <Grid ColumnDefinitions="1.25*,*">
-              <local:ControllerDiagram x:Name="DashControllerDiagram" MaxHeight="240" Margin="0,0,18,0" />
-              <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="10">
-                <TextBlock Classes="hdr" Text="Live Bridge Telemetry" />
-                <Border Classes="subcard" Padding="11,9">
-                  <StackPanel Spacing="6">
-                    <TextBlock x:Name="DashBridgeInfo" Text="Bridge: Searching for Pico USB..." FontSize="13"
+          <!-- Hero Controller Card -->
+          <Border Classes="hero">
+            <Grid ColumnDefinitions="1.2*,*">
+              <local:ControllerDiagram x:Name="DashControllerDiagram" MaxHeight="265" Margin="0,0,20,0" />
+              <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="11">
+                <TextBlock Classes="eyebrow" Text="LIVE BRIDGE TELEMETRY" />
+                <Border Classes="subcard" Padding="13,11">
+                  <StackPanel Spacing="7">
+                    <TextBlock x:Name="DashBridgeInfo" Text="Bridge: Searching for Pico USB..." FontSize="13" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextPrimaryBrush}" />
                     <TextBlock x:Name="DashBatteryInfo" Text="Battery: --" FontSize="13"
                                Foreground="{DynamicResource TextSecondaryBrush}" />
@@ -149,113 +164,44 @@
                                Foreground="{DynamicResource TextSecondaryBrush}" />
                   </StackPanel>
                 </Border>
-                <Grid ColumnDefinitions="90,*" RowDefinitions="Auto,Auto">
-                  <TextBlock Text="Haptic L:" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,5" />
-                  <ProgressBar x:Name="DashHapticLBar" Grid.Column="1" Minimum="0" Maximum="100" Height="8" Margin="0,0,0,5" />
+                <Grid ColumnDefinitions="88,*" RowDefinitions="Auto,Auto">
+                  <TextBlock Text="Haptic L:" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6" />
+                  <ProgressBar x:Name="DashHapticLBar" Grid.Column="1" Minimum="0" Maximum="100" Height="9" Margin="0,0,0,6" />
                   <TextBlock Grid.Row="1" Text="Haptic R:" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource TextMutedBrush}" />
-                  <ProgressBar x:Name="DashHapticRBar" Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="100" Height="8" />
+                  <ProgressBar x:Name="DashHapticRBar" Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="100" Height="9" />
                 </Grid>
-                <TextBlock Classes="dim" Text="Changes auto-save into your Pico 2 W so it runs standalone even after closing this app." TextWrapping="Wrap" />
+                <TextBlock Classes="dim" Text="All settings auto-save directly to Pico 2 W flash memory so your controller works standalone." TextWrapping="Wrap" />
               </StackPanel>
             </Grid>
           </Border>
 
-          <!-- Profiles & App Auto-Switch Card -->
-          <Border Classes="card">
-            <StackPanel Spacing="10">
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Classes="hdr" Text="Controller Profiles &amp; Game Auto-Switch" />
-                <Border Grid.Column="1" Classes="pill">
-                  <TextBlock x:Name="AppReleaseBadgeTxt" Text="v0.2.0 • Checking..." FontSize="11" FontWeight="SemiBold"
-                             Foreground="{DynamicResource NavActiveFgBrush}" />
-                </Border>
-              </Grid>
-              <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,2,0,0">
-                <ComboBox x:Name="ProfileCombo" HorizontalAlignment="Stretch" SelectionChanged="OnProfileSelected" />
-                <Button Grid.Column="1" Content="Save Profile" Click="OnSaveProfileClick" Margin="8,0,0,0" />
-                <Button Grid.Column="2" Content="Delete" Click="OnDeleteProfileClick" Margin="6,0,0,0" />
-              </Grid>
-              <Grid ColumnDefinitions="150,*,Auto">
-                <TextBox x:Name="ProfileNameBox" Watermark="Profile Name (e.g. FPS)" />
-                <TextBox x:Name="ProfileExeBox" Grid.Column="1" Watermark="Linked Game .exe (e.g. cs2, valorant)" Margin="8,0" />
-                <CheckBox x:Name="AutoSwitchProfileChk" Grid.Column="2" Content="Auto-Switch"
-                          IsCheckedChanged="OnAutoSwitchProfileChanged" VerticalAlignment="Center" />
-              </Grid>
-            </StackPanel>
-          </Border>
-
-          <Grid ColumnDefinitions="*,*">
-            <!-- Mouse, Gyro & Stick Deadzone Card -->
-            <Border Classes="card" Margin="0,0,7,0">
-              <StackPanel Spacing="9">
-                <TextBlock Classes="hdr" Text="Mouse, Gyro &amp; Stick Tuning" />
-                <CheckBox x:Name="TouchMouseChk" Content="Touchpad as Mouse (1-finger move, tap click, 2-finger scroll)"
-                          IsCheckedChanged="OnMouseSettingsChanged" />
-                <Grid ColumnDefinitions="92,*,46">
-                  <TextBlock Text="Touch Sens:" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
-                  <Slider x:Name="TouchSensSlider" Grid.Column="1" Minimum="0.3" Maximum="3.5" Value="1.2"
-                          ValueChanged="OnMouseSettingsChanged" Margin="4,0" />
-                  <TextBlock x:Name="TouchSensLabel" Grid.Column="2" Text="1.2x" VerticalAlignment="Center" HorizontalAlignment="Right" FontWeight="SemiBold" />
-                </Grid>
-                <CheckBox x:Name="TouchTapChk" Content="Touchpad tap-to-click (quick single-finger tap)"
-                          IsCheckedChanged="OnMouseSettingsChanged" />
-                <CheckBox x:Name="GyroMouseChk" Content="Gyro Aiming as Mouse" IsCheckedChanged="OnMouseSettingsChanged" />
-                <Grid ColumnDefinitions="92,*,46">
-                  <TextBlock Text="Gyro Sens:" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
-                  <Slider x:Name="GyroSensSlider" Grid.Column="1" Minimum="0.01" Maximum="0.12" Value="0.035"
-                          ValueChanged="OnMouseSettingsChanged" Margin="4,0" />
-                  <TextBlock x:Name="GyroSensLabel" Grid.Column="2" Text="0.035" VerticalAlignment="Center" HorizontalAlignment="Right" FontWeight="SemiBold" />
-                </Grid>
-                <WrapPanel Orientation="Horizontal">
-                  <ComboBox x:Name="GyroActivationCombo" Width="135" Margin="0,0,8,0" SelectionChanged="OnGyroActivationChanged" />
-                  <CheckBox x:Name="GyroInvertYChk" Content="Invert Y" Margin="0,0,10,0" IsCheckedChanged="OnMouseSettingsChanged" />
-                  <Button Content="Calibrate Zero" Click="OnCalibrateGyroClick" />
-                </WrapPanel>
-                <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" />
-                <Grid ColumnDefinitions="108,*,42">
-                  <TextBlock Text="Stick Deadzone:" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
-                  <Slider x:Name="StickDeadzoneSlider" Grid.Column="1" Minimum="0" Maximum="25" Value="4"
-                          ValueChanged="OnDeadzoneChanged" Margin="4,0" />
-                  <TextBlock x:Name="StickDeadzoneLabel" Grid.Column="2" Text="4%" VerticalAlignment="Center" HorizontalAlignment="Right" FontWeight="SemiBold" />
-              </Grid>
-              <Grid ColumnDefinitions="115,*,42" Margin="0,2,0,0">
-                <TextBlock Text="Stick Curve:" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
-                <ComboBox x:Name="StickCurveCombo" Grid.Column="1" Grid.ColumnSpan="2" HorizontalAlignment="Stretch"
-                          SelectionChanged="OnStickTuningChanged" Margin="4,0,0,0" />
-              </Grid>
-              <Grid ColumnDefinitions="115,*,42">
-                <TextBlock Text="Outer Deadzone:" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
-                <Slider x:Name="StickOuterDzSlider" Grid.Column="1" Minimum="0" Maximum="15" Value="0"
-                        ValueChanged="OnStickTuningSliderChanged" Margin="4,0" />
-                <TextBlock x:Name="StickOuterDzLabel" Grid.Column="2" Text="0%" VerticalAlignment="Center" HorizontalAlignment="Right" FontWeight="SemiBold" />
-              </Grid>
-              <Grid ColumnDefinitions="115,*,42">
-                <TextBlock Text="Anti-Deadzone:" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
-                <Slider x:Name="StickAntiDzSlider" Grid.Column="1" Minimum="0" Maximum="20" Value="0"
-                        ValueChanged="OnStickTuningSliderChanged" Margin="4,0" />
-                <TextBlock x:Name="StickAntiDzLabel" Grid.Column="2" Text="0%" VerticalAlignment="Center" HorizontalAlignment="Right" FontWeight="SemiBold" />
-                </Grid>
+          <!-- Quick Actions Grid (3 Clean Cards) -->
+          <Grid ColumnDefinitions="*,*,*">
+            <!-- Card 1: USB Personality -->
+            <Border Grid.Column="0" Classes="card" Margin="0,0,7,0">
+              <StackPanel Spacing="10">
+                <TextBlock Classes="eyebrow" Text="USB PERSONALITY" />
+                <TextBlock Classes="hdr" Text="Host Identity Mode" />
+                <StackPanel Spacing="7">
+                  <Button x:Name="BtnUsbDs5" Content="DualSense (054C:0CE6)" Click="OnUsbModeDs5Click"
+                          Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                  <Button x:Name="BtnUsbX360" Content="Xbox 360 (1209:DB05)" Click="OnUsbModeX360Click"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                </StackPanel>
+                <TextBlock x:Name="UsbModeStatus" Classes="dim"
+                           Text="Active: DualSense Wireless Controller (054C:0CE6)" TextWrapping="Wrap" />
               </StackPanel>
             </Border>
 
-            <!-- USB Mode + Impulse Triggers + Preferences Card -->
-            <Border Grid.Column="1" Classes="card" Margin="7,0,0,0">
-              <StackPanel Spacing="9">
-                <TextBlock Classes="hdr" Text="USB Personality &amp; Impulse Triggers" />
-                <Grid ColumnDefinitions="*,*">
-                  <Button x:Name="BtnUsbDs5" Content="DualSense (054C:0CE6)" Click="OnUsbModeDs5Click"
-                          Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,0,5,0" />
-                  <Button x:Name="BtnUsbX360" Grid.Column="1" Content="Xbox 360 (1209:DB05)" Click="OnUsbModeX360Click"
-                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="5,0,0,0" />
-                </Grid>
-                <TextBlock x:Name="UsbModeStatus" Classes="dim" Text="Active USB Personality: DualSense Wireless Controller (054C:0CE6)" TextWrapping="Wrap" />
-                <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" />
+            <!-- Card 2: Universal USB Polling Rate -->
+            <Border Grid.Column="1" Classes="card" Margin="5,0,5,0">
+              <StackPanel Spacing="10">
                 <Grid ColumnDefinitions="*,Auto">
-                  <TextBlock Text="USB Polling Rate (Universal)" FontWeight="SemiBold" FontSize="13"
-                             VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}" />
+                  <TextBlock Classes="eyebrow" Text="POLLING RATE" VerticalAlignment="Center" />
                   <TextBlock x:Name="PollRateBadgeTxt" Grid.Column="1" Text="1000 Hz (1 ms)" FontSize="12"
-                             VerticalAlignment="Center" Foreground="{DynamicResource NavActiveFgBrush}" FontWeight="SemiBold" />
+                             FontWeight="SemiBold" Foreground="{DynamicResource NavActiveFgBrush}" />
                 </Grid>
+                <TextBlock Classes="hdr" Text="Universal USB Report Rate" />
                 <Grid ColumnDefinitions="*,*,*">
                   <Button x:Name="BtnPoll250" Content="250 Hz" Click="OnPollRate250Click"
                           HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,0,4,0" />
@@ -264,38 +210,195 @@
                   <Button x:Name="BtnPoll1000" Grid.Column="2" Content="1000 Hz" Click="OnPollRate1000Click"
                           Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="4,0,0,0" />
                 </Grid>
-                <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" />
-                <TextBlock Text="Impulse Triggers (Rumble → L2 / R2 0x26)" FontWeight="SemiBold" FontSize="13"
-                           Foreground="{DynamicResource TextPrimaryBrush}" />
-                <ComboBox x:Name="ImpulseModeCombo" HorizontalAlignment="Stretch" SelectionChanged="OnImpulseModeChanged" />
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                  <TextBlock Text="Strength:" VerticalAlignment="Center" Width="62" Foreground="{DynamicResource TextSecondaryBrush}" />
-                  <Slider x:Name="ImpulseStrengthSlider" Minimum="0" Maximum="100" Value="85" Width="145"
-                          ValueChanged="OnImpulseStrengthChanged" />
-                  <TextBlock x:Name="ImpulseStrengthLabel" Text="85%" VerticalAlignment="Center" Width="40" FontWeight="SemiBold" />
-                  <Button Content="Test" Click="OnTestImpulseTriggersClick" />
+                <TextBlock Classes="dim" Text="Applies across both DualSense &amp; Xbox 360 USB descriptors and persists in Pico flash." TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+
+            <!-- Card 3: Quick Shortcuts & Active Profile -->
+            <Border Grid.Column="2" Classes="card" Margin="7,0,0,0">
+              <StackPanel Spacing="10">
+                <TextBlock Classes="eyebrow" Text="QUICK WORKSPACE" />
+                <TextBlock Classes="hdr" Text="Active Profile &amp; Tuning" />
+                <Border Classes="subcard" Padding="10,8">
+                  <TextBlock x:Name="DashProfileSummaryTxt" Text="Profile: Default • Auto-Switch OFF"
+                             FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                </Border>
+                <StackPanel Spacing="6">
+                  <Button Content="Stick Curves, Deadzones &amp; Gyro →" Click="OnJumpInputClick"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
+                  <Button Content="Game Profiles &amp; Power Rules →" Click="OnJumpProfilesClick"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
+                  <Button Content="Live Input &amp; Circularity Tester →" Click="OnJumpTesterClick"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
                 </StackPanel>
-                <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" />
-                <WrapPanel Orientation="Horizontal">
-                  <CheckBox x:Name="MinToTrayChk" Content="Minimize to System Tray" IsChecked="True"
-                            IsCheckedChanged="OnAppBehaviorChanged" Margin="0,0,12,0" />
-                  <CheckBox x:Name="StartWithWinChk" Content="Launch at Windows Startup"
-                            IsCheckedChanged="OnAppBehaviorChanged" />
-                </WrapPanel>
-                <Grid ColumnDefinitions="*,145">
-                  <TextBlock Text="BT Idle Auto-Sleep Timeout:" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
-                  <ComboBox x:Name="IdleSleepCombo" Grid.Column="1" HorizontalAlignment="Stretch"
-                            SelectionChanged="OnIdleSleepChanged" />
-                </Grid>
               </StackPanel>
             </Border>
           </Grid>
         </StackPanel>
       </ScrollViewer>
 
-      <!-- PAGE 1: CONTROLLER TESTER -->
-      <ScrollViewer x:Name="Page1" IsVisible="False">
+      <!-- PAGE 1: STICKS & MOTION (Dedicated Analog Stick, Touchpad & Gyro Tab) -->
+      <ScrollViewer x:Name="Page1" Classes="page" IsVisible="False">
         <StackPanel Spacing="14">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="2">
+              <TextBlock Classes="title" Text="Sticks, Touchpad &amp; Gyro" />
+              <TextBlock Classes="dim" Text="Fine-tune analog stick deadzones, response curves, and desktop touchpad/gyro mouse aiming." />
+            </StackPanel>
+            <Button Grid.Column="1" Content="Reset Stick Defaults" Click="OnResetStickDefaultsClick" VerticalAlignment="Center" />
+          </Grid>
+
+          <Grid ColumnDefinitions="*,*">
+            <!-- Left: Analog Stick Tuning -->
+            <Border Grid.Column="0" Classes="card" Margin="0,0,7,0">
+              <StackPanel Spacing="12">
+                <TextBlock Classes="eyebrow" Text="HARDWARE DSP STICKS" />
+                <TextBlock Classes="hdr" Text="Deadzones &amp; Response Curve" />
+
+                <Grid ColumnDefinitions="120,*,46">
+                  <TextBlock Text="Inner Deadzone:" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                  <Slider x:Name="StickDeadzoneSlider" Grid.Column="1" Minimum="0" Maximum="25" Value="4"
+                          ValueChanged="OnDeadzoneChanged" Margin="6,0" />
+                  <TextBlock x:Name="StickDeadzoneLabel" Grid.Column="2" Text="4%" VerticalAlignment="Center" HorizontalAlignment="Right" FontWeight="SemiBold" />
+                </Grid>
+
+                <StackPanel Spacing="4">
+                  <Grid ColumnDefinitions="120,*">
+                    <TextBlock Text="Response Curve:" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <ComboBox x:Name="StickCurveCombo" Grid.Column="1" HorizontalAlignment="Stretch"
+                              SelectionChanged="OnStickTuningChanged" Margin="6,0,0,0" />
+                  </Grid>
+                  <TextBlock x:Name="StickCurveDescTxt" Classes="dim" Margin="126,0,0,0"
+                             Text="1:1 raw analog output across the full range." TextWrapping="Wrap" />
+                </StackPanel>
+
+                <Grid ColumnDefinitions="120,*,46">
+                  <TextBlock Text="Outer Deadzone:" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                  <Slider x:Name="StickOuterDzSlider" Grid.Column="1" Minimum="0" Maximum="15" Value="0"
+                          ValueChanged="OnStickTuningSliderChanged" Margin="6,0" />
+                  <TextBlock x:Name="StickOuterDzLabel" Grid.Column="2" Text="0%" VerticalAlignment="Center" HorizontalAlignment="Right" FontWeight="SemiBold" />
+                </Grid>
+
+                <Grid ColumnDefinitions="120,*,46">
+                  <TextBlock Text="Anti-Deadzone:" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                  <Slider x:Name="StickAntiDzSlider" Grid.Column="1" Minimum="0" Maximum="20" Value="0"
+                          ValueChanged="OnStickTuningSliderChanged" Margin="6,0" />
+                  <TextBlock x:Name="StickAntiDzLabel" Grid.Column="2" Text="0%" VerticalAlignment="Center" HorizontalAlignment="Right" FontWeight="SemiBold" />
+                </Grid>
+
+                <Border Classes="subcard" Padding="11,9" Margin="0,4,0,0">
+                  <TextBlock Classes="dim" TextWrapping="Wrap"
+                             Text="Tip: Use Precision + 3–5% Inner Deadzone for tactical shooters, or Aggressive for quick flicks. Anti-Deadzone boosts minimum deflection to counter strict in-game deadzones." />
+                </Border>
+              </StackPanel>
+            </Border>
+
+            <!-- Right: Touchpad & Gyro Mouse -->
+            <Border Grid.Column="1" Classes="card" Margin="7,0,0,0">
+              <StackPanel Spacing="12">
+                <TextBlock Classes="eyebrow" Text="DESKTOP CURSOR &amp; AIM" />
+                <TextBlock Classes="hdr" Text="Touchpad &amp; Gyro Mouse" />
+
+                <CheckBox x:Name="TouchMouseChk" Content="Touchpad as Mouse (1-finger cursor, 2-finger scroll)"
+                          IsCheckedChanged="OnMouseSettingsChanged" />
+                <CheckBox x:Name="TouchTapChk" Content="Tap-to-Click (quick single-finger tap = Left Click)"
+                          IsCheckedChanged="OnMouseSettingsChanged" />
+                <Grid ColumnDefinitions="120,*,46">
+                  <TextBlock Text="Touch Sens:" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                  <Slider x:Name="TouchSensSlider" Grid.Column="1" Minimum="0.3" Maximum="3.5" Value="1.2"
+                          ValueChanged="OnMouseSettingsChanged" Margin="6,0" />
+                  <TextBlock x:Name="TouchSensLabel" Grid.Column="2" Text="1.2x" VerticalAlignment="Center" HorizontalAlignment="Right" FontWeight="SemiBold" />
+                </Grid>
+
+                <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,2" />
+
+                <CheckBox x:Name="GyroMouseChk" Content="Gyro Aiming as Mouse" IsCheckedChanged="OnMouseSettingsChanged" />
+                <Grid ColumnDefinitions="120,*,46">
+                  <TextBlock Text="Gyro Sens:" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                  <Slider x:Name="GyroSensSlider" Grid.Column="1" Minimum="0.01" Maximum="0.12" Value="0.035"
+                          ValueChanged="OnMouseSettingsChanged" Margin="6,0" />
+                  <TextBlock x:Name="GyroSensLabel" Grid.Column="2" Text="0.035" VerticalAlignment="Center" HorizontalAlignment="Right" FontWeight="SemiBold" />
+                </Grid>
+
+                <WrapPanel Orientation="Horizontal">
+                  <ComboBox x:Name="GyroActivationCombo" Width="155" Margin="0,0,10,6" SelectionChanged="OnGyroActivationChanged" />
+                  <CheckBox x:Name="GyroInvertYChk" Content="Invert Y" Margin="0,0,12,6" IsCheckedChanged="OnMouseSettingsChanged" VerticalAlignment="Center" />
+                  <Button Content="Calibrate Zero" Click="OnCalibrateGyroClick" Margin="0,0,0,6" />
+                </WrapPanel>
+              </StackPanel>
+            </Border>
+          </Grid>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- PAGE 2: PROFILES & SYSTEM PREFERENCES -->
+      <ScrollViewer x:Name="Page2" Classes="page" IsVisible="False">
+        <StackPanel Spacing="14">
+          <StackPanel Spacing="2">
+            <TextBlock Classes="title" Text="Profiles &amp; System Preferences" />
+            <TextBlock Classes="dim" Text="Save game-specific tuning presets with automatic `.exe` switching, power timeout, and Windows startup behavior." />
+          </StackPanel>
+
+          <!-- Card 1: Game Profiles -->
+          <Border Classes="card">
+            <StackPanel Spacing="12">
+              <TextBlock Classes="eyebrow" Text="PROFILES &amp; AUTO-SWITCH" />
+              <TextBlock Classes="hdr" Text="Controller Profile Manager" />
+
+              <Grid ColumnDefinitions="*,Auto,Auto">
+                <ComboBox x:Name="ProfileCombo" HorizontalAlignment="Stretch" SelectionChanged="OnProfileSelected" />
+                <Button Grid.Column="1" Content="Save / Update Profile" Click="OnSaveProfileClick" Classes="accent" Margin="10,0,0,0" />
+                <Button Grid.Column="2" Content="Delete" Click="OnDeleteProfileClick" Classes="danger" Margin="8,0,0,0" />
+              </Grid>
+
+              <Grid ColumnDefinitions="*,*,Auto">
+                <TextBox x:Name="ProfileNameBox" Watermark="Profile Name (e.g. Valorant, Racing)" />
+                <TextBox x:Name="ProfileExeBox" Grid.Column="1" Watermark="Linked App .exe (e.g. valorant, cs2)" Margin="10,0" />
+                <CheckBox x:Name="AutoSwitchProfileChk" Grid.Column="2" Content="Auto-Switch on Focus"
+                          IsCheckedChanged="OnAutoSwitchProfileChanged" VerticalAlignment="Center" />
+              </Grid>
+
+              <Border Classes="subcard" Padding="11,9">
+                <TextBlock Classes="dim" TextWrapping="Wrap"
+                           Text="Each profile stores USB Polling Rate, Stick Curve &amp; Deadzones, Impulse Triggers, Speaker Volume/Boost, Lightbar RGB, and Touchpad/Gyro Mouse settings." />
+              </Border>
+            </StackPanel>
+          </Border>
+
+          <!-- Card 2: Power, Tray & Standalone Shortcuts -->
+          <Border Classes="card">
+            <StackPanel Spacing="12">
+              <TextBlock Classes="eyebrow" Text="POWER &amp; WINDOWS APP" />
+              <TextBlock Classes="hdr" Text="Idle Auto-Sleep &amp; Startup" />
+
+              <Grid ColumnDefinitions="240,220">
+                <TextBlock Text="Bluetooth Idle Auto-Sleep:" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                <ComboBox x:Name="IdleSleepCombo" Grid.Column="1" HorizontalAlignment="Stretch"
+                          SelectionChanged="OnIdleSleepChanged" />
+              </Grid>
+
+              <WrapPanel Orientation="Horizontal">
+                <CheckBox x:Name="MinToTrayChk" Content="Minimize to System Tray instead of closing" IsChecked="True"
+                          IsCheckedChanged="OnAppBehaviorChanged" Margin="0,0,18,4" />
+                <CheckBox x:Name="StartWithWinChk" Content="Launch automatically at Windows Startup"
+                          IsCheckedChanged="OnAppBehaviorChanged" Margin="0,0,0,4" />
+              </WrapPanel>
+
+              <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" />
+
+              <TextBlock Classes="eyebrow" Text="STANDALONE CONTROLLER SHORTCUTS" />
+              <WrapPanel Orientation="Horizontal">
+                <Border Classes="pill" Margin="0,0,8,6"><TextBlock Text="Hold PS + Options (1.5s): DualSense ↔ Xbox 360 + Reboot" FontSize="11" /></Border>
+                <Border Classes="pill" Margin="0,0,8,6"><TextBlock Text="PS + L1 + D-Pad Up / Down: Speaker Volume ±10%" FontSize="11" /></Border>
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- PAGE 3: LIVE CONTROLLER TESTER (Fits cleanly without clipping) -->
+      <ScrollViewer x:Name="Page3" Classes="page" IsVisible="False">
+        <StackPanel Spacing="11">
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Spacing="2">
               <TextBlock Classes="title" Text="Interactive Controller Tester" />
@@ -307,20 +410,20 @@
             </Border>
           </Grid>
 
-          <Border Classes="card">
-            <Grid ColumnDefinitions="1.45*,*">
-              <local:ControllerDiagram x:Name="TesterControllerDiagram" MaxHeight="310" Margin="0,0,18,0" />
-              <StackPanel Grid.Column="1" Spacing="10" VerticalAlignment="Center">
+          <Border Classes="card" Padding="14,12">
+            <Grid ColumnDefinitions="1.15*,*">
+              <local:ControllerDiagram x:Name="TesterControllerDiagram" MaxHeight="225" Margin="0,0,16,0" />
+              <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="7">
                 <TextBlock Classes="hdr" Text="Pressed Controls &amp; Triggers" />
-                <Grid ColumnDefinitions="42,*" RowDefinitions="Auto,Auto">
-                  <TextBlock x:Name="TesterL2Label" Text="L2" VerticalAlignment="Center" Margin="0,0,0,6" />
-                  <ProgressBar x:Name="L2Bar" Grid.Column="1" Minimum="0" Maximum="255" Height="12" Margin="0,0,0,6" />
+                <Grid ColumnDefinitions="36,*" RowDefinitions="Auto,Auto">
+                  <TextBlock x:Name="TesterL2Label" Text="L2" VerticalAlignment="Center" Margin="0,0,0,5" />
+                  <ProgressBar x:Name="L2Bar" Grid.Column="1" Minimum="0" Maximum="255" Height="11" Margin="0,0,0,5" />
                   <TextBlock x:Name="TesterR2Label" Grid.Row="1" Text="R2" VerticalAlignment="Center" />
-                  <ProgressBar x:Name="R2Bar" Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="255" Height="12" />
+                  <ProgressBar x:Name="R2Bar" Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="255" Height="11" />
                 </Grid>
-                <TextBlock x:Name="ButtonsActiveTxt" Text="Pressed: (none)" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock x:Name="ButtonsActiveTxt" Text="Pressed: (none)" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <TextBlock x:Name="RawBytesTxt" Classes="dim" Text="Raw Btn Bytes: --" />
-                <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" />
+                <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,1" />
                 <TextBlock x:Name="TouchTxt" Classes="dim" Text="Touch 0: -- | Touch 1: --" />
                 <TextBlock x:Name="GyroTxt" Text="Gyro  (X, Y, Z): 0, 0, 0" FontFamily="Consolas" FontSize="12" />
                 <TextBlock x:Name="AccelTxt" Text="Accel (X, Y, Z): 0, 0, 0" FontFamily="Consolas" FontSize="12" />
@@ -330,47 +433,49 @@
             </Grid>
           </Border>
 
-          <Grid ColumnDefinitions="*,*,*">
-            <Border Classes="card" Margin="0,0,7,0">
-              <StackPanel Spacing="6" HorizontalAlignment="Center">
+          <Grid ColumnDefinitions="*,*,1.3*">
+            <Border Classes="card" Padding="12" Margin="0,0,6,0">
+              <StackPanel Spacing="5" HorizontalAlignment="Center">
                 <TextBlock Classes="hdr" Text="Left Stick" HorizontalAlignment="Center" />
-                <Canvas Width="120" Height="120" Background="{DynamicResource InputSurfaceBgBrush}">
-                  <Ellipse Width="116" Height="116" Canvas.Left="2" Canvas.Top="2" Stroke="{DynamicResource PillBorderBrush}" StrokeThickness="1.5" />
-                  <Ellipse x:Name="LeftStickDot" Width="12" Height="12" Fill="#38BDF8" Canvas.Left="54" Canvas.Top="54" />
+                <Canvas Width="108" Height="108" Background="{DynamicResource InputSurfaceBgBrush}">
+                  <Ellipse Width="104" Height="104" Canvas.Left="2" Canvas.Top="2" Stroke="{DynamicResource PillBorderBrush}" StrokeThickness="1.5" />
+                  <Ellipse x:Name="LeftStickDot" Width="10" Height="10" Fill="#38BDF8" Canvas.Left="49" Canvas.Top="49" />
                 </Canvas>
                 <TextBlock x:Name="LeftStickTxt" Classes="dim" Text="128, 128" HorizontalAlignment="Center" />
               </StackPanel>
             </Border>
-            <Border Grid.Column="1" Classes="card" Margin="7,0,7,0">
-              <StackPanel Spacing="6" HorizontalAlignment="Center">
+            <Border Grid.Column="1" Classes="card" Padding="12" Margin="6,0,6,0">
+              <StackPanel Spacing="5" HorizontalAlignment="Center">
                 <TextBlock Classes="hdr" Text="Right Stick" HorizontalAlignment="Center" />
-                <Canvas Width="120" Height="120" Background="{DynamicResource InputSurfaceBgBrush}">
-                  <Ellipse Width="116" Height="116" Canvas.Left="2" Canvas.Top="2" Stroke="{DynamicResource PillBorderBrush}" StrokeThickness="1.5" />
-                  <Ellipse x:Name="RightStickDot" Width="12" Height="12" Fill="#A855F7" Canvas.Left="54" Canvas.Top="54" />
+                <Canvas Width="108" Height="108" Background="{DynamicResource InputSurfaceBgBrush}">
+                  <Ellipse Width="104" Height="104" Canvas.Left="2" Canvas.Top="2" Stroke="{DynamicResource PillBorderBrush}" StrokeThickness="1.5" />
+                  <Ellipse x:Name="RightStickDot" Width="10" Height="10" Fill="#A855F7" Canvas.Left="49" Canvas.Top="49" />
                 </Canvas>
                 <TextBlock x:Name="RightStickTxt" Classes="dim" Text="128, 128" HorizontalAlignment="Center" />
               </StackPanel>
             </Border>
-            <Border Grid.Column="2" Classes="card" Margin="7,0,0,0">
-              <StackPanel Spacing="6">
+            <Border Grid.Column="2" Classes="card" Padding="12" Margin="6,0,0,0">
+              <StackPanel Spacing="5">
                 <TextBlock Classes="hdr" Text="Touchpad Monitor" />
-                <Canvas Width="230" Height="120" Background="{DynamicResource InputSurfaceBgBrush}" HorizontalAlignment="Left">
-                  <Ellipse x:Name="Touch0Dot" Width="13" Height="13" Fill="#22C55E" IsVisible="False" />
-                  <Ellipse x:Name="Touch1Dot" Width="13" Height="13" Fill="#F59E0B" IsVisible="False" />
+                <Canvas Width="210" Height="108" Background="{DynamicResource InputSurfaceBgBrush}" HorizontalAlignment="Left">
+                  <Ellipse x:Name="Touch0Dot" Width="12" Height="12" Fill="#22C55E" IsVisible="False" />
+                  <Ellipse x:Name="Touch1Dot" Width="12" Height="12" Fill="#F59E0B" IsVisible="False" />
                 </Canvas>
                 <TextBlock Classes="dim" Text="1920x1080 dual-finger trackpad" />
               </StackPanel>
             </Border>
           </Grid>
 
-          <Border Classes="card">
-            <StackPanel Spacing="8">
+          <Border Classes="card" Padding="14,11">
+            <StackPanel Spacing="6">
               <Grid ColumnDefinitions="*,Auto,Auto">
-                <TextBlock Classes="hdr" Text="Stick Circularity Error Test (16-Sector Radial Accuracy)" VerticalAlignment="Center" />
-                <Button x:Name="BtnCircStart" Grid.Column="1" Content="Start Test" Click="OnCircTestToggleClick" Classes="accent" Margin="0,0,8,0" />
-                <Button Grid.Column="2" Content="Reset" Click="OnCircResetClick" />
+                <StackPanel Spacing="1" VerticalAlignment="Center">
+                  <TextBlock Classes="hdr" Text="Stick Circularity Error Test (16-Sector Radial Accuracy)" Margin="0" />
+                  <TextBlock Classes="dim" Text="Click Start Test, then rotate both sticks around the outer rim for a full 360° sweep." />
+                </StackPanel>
+                <Button x:Name="BtnCircStart" Grid.Column="1" Content="Start Test" Click="OnCircTestToggleClick" Classes="accent" Margin="10,0,8,0" VerticalAlignment="Center" />
+                <Button Grid.Column="2" Content="Reset" Click="OnCircResetClick" VerticalAlignment="Center" />
               </Grid>
-              <TextBlock Classes="dim" Text="Click Start Test, then slowly rotate Left &amp; Right sticks around the outer rim for a full 360° sweep." TextWrapping="Wrap" />
               <Grid ColumnDefinitions="*,*">
                 <TextBlock x:Name="CircLResultTxt" Text="Left Stick Avg Error: -- (0/16 sectors)" FontFamily="Consolas" FontSize="12" />
                 <TextBlock x:Name="CircRResultTxt" Grid.Column="1" Text="Right Stick Avg Error: -- (0/16 sectors)" FontFamily="Consolas" FontSize="12" />
@@ -380,28 +485,28 @@
         </StackPanel>
       </ScrollViewer>
 
-      <!-- PAGE 2: HAPTICS & RUMBLE -->
-      <ScrollViewer x:Name="Page2" IsVisible="False">
+      <!-- PAGE 4: HAPTICS, SPEAKER AUDIO & RUMBLE -->
+      <ScrollViewer x:Name="Page4" Classes="page" IsVisible="False">
         <StackPanel Spacing="14">
           <StackPanel Spacing="2">
             <TextBlock Classes="title" Text="Haptics, Audio &amp; Rumble" />
-            <TextBlock Classes="dim" Text="Tune 0x36 audio-haptic waveform gain and test voice-coil haptics, 0x31 classic motors &amp; 0x26 impulse triggers." />
+            <TextBlock Classes="dim" Text="Tune 0x36 audio-haptic waveform gain, boost the built-in speaker, and test actuator channels." />
           </StackPanel>
 
           <Border Classes="card">
-            <StackPanel Spacing="12">
+            <StackPanel Spacing="11">
               <TextBlock Classes="hdr" Text="Wireless Audio-Haptic Strength (0x36 Stream)" />
-              <StackPanel Orientation="Horizontal" Spacing="10">
+              <StackPanel Orientation="Horizontal" Spacing="12">
                 <TextBlock Text="Haptic Gain:" VerticalAlignment="Center" Width="95" />
-                <Slider x:Name="HapticGainSlider" Minimum="25" Maximum="255" Value="150" Width="300"
+                <Slider x:Name="HapticGainSlider" Minimum="25" Maximum="255" Value="150" Width="320"
                         ValueChanged="OnHapticGainChanged" />
                 <TextBlock x:Name="HapticGainLabel" Text="150%" VerticalAlignment="Center" FontWeight="SemiBold" />
               </StackPanel>
               <Grid ColumnDefinitions="95,*" RowDefinitions="Auto,Auto">
                 <TextBlock Text="Game CH3 L:" VerticalAlignment="Center" Margin="0,0,0,8" />
-                <ProgressBar x:Name="HapticLBar" Grid.Column="1" Minimum="0" Maximum="100" Height="14" Margin="0,0,0,8" />
+                <ProgressBar x:Name="HapticLBar" Grid.Column="1" Minimum="0" Maximum="100" Height="13" Margin="0,0,0,8" />
                 <TextBlock Grid.Row="1" Text="Game CH4 R:" VerticalAlignment="Center" />
-                <ProgressBar x:Name="HapticRBar" Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="100" Height="14" />
+                <ProgressBar x:Name="HapticRBar" Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="100" Height="13" />
               </Grid>
             </StackPanel>
           </Border>
@@ -449,17 +554,17 @@
         </StackPanel>
       </ScrollViewer>
 
-      <!-- PAGE 3: ADAPTIVE TRIGGERS -->
-      <ScrollViewer x:Name="Page3" IsVisible="False">
-        <StackPanel Spacing="14">
+      <!-- PAGE 5: ADAPTIVE & IMPULSE TRIGGERS -->
+      <ScrollViewer x:Name="Page5" Classes="page" IsVisible="False">
+        <StackPanel Spacing="13">
           <StackPanel Spacing="2">
-            <TextBlock Classes="title" Text="Adaptive Triggers" />
-            <TextBlock Classes="dim" Text="Set custom L2/R2 trigger resistance curves or leave on Follow Game (Auto) for native DualSense &amp; Xbox Impulse Triggers." />
+            <TextBlock Classes="title" Text="Adaptive &amp; Impulse Triggers" />
+            <TextBlock Classes="dim" Text="Configure custom L2/R2 trigger resistance curves and Xbox / Rumble Impulse Trigger translation." />
           </StackPanel>
 
           <Grid ColumnDefinitions="*,*">
             <Border Classes="card" Margin="0,0,7,0">
-              <StackPanel Spacing="8">
+              <StackPanel Spacing="7">
                 <TextBlock Classes="hdr" Text="Left Trigger (L2)" />
                 <ComboBox x:Name="LeftTrigCombo" SelectedIndex="0" HorizontalAlignment="Stretch" />
                 <Grid ColumnDefinitions="*,Auto"><TextBlock Text="Start Position (0–255)" Classes="dim" /><TextBlock Grid.Column="1" x:Name="LStartValTxt" Text="40" Classes="dim" FontWeight="SemiBold" /></Grid>
@@ -470,7 +575,7 @@
                 <Slider x:Name="LForceSlider" Minimum="0" Maximum="255" Value="200" ValueChanged="OnTriggerSliderChanged" />
                 <Grid ColumnDefinitions="*,Auto"><TextBlock Text="Vibration Freq (5–60 Hz)" Classes="dim" /><TextBlock Grid.Column="1" x:Name="LFreqValTxt" Text="20 Hz" Classes="dim" FontWeight="SemiBold" /></Grid>
                 <Slider x:Name="LFreqSlider" Minimum="5" Maximum="60" Value="20" ValueChanged="OnTriggerSliderChanged" />
-                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,6,0,0">
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
                   <Button Content="Apply L2" Click="OnApplyLeftTriggerClick" Classes="accent" />
                   <Button Content="Follow Game" Click="OnAutoLeftTriggerClick" />
                 </StackPanel>
@@ -478,7 +583,7 @@
             </Border>
 
             <Border Grid.Column="1" Classes="card" Margin="7,0,0,0">
-              <StackPanel Spacing="8">
+              <StackPanel Spacing="7">
                 <TextBlock Classes="hdr" Text="Right Trigger (R2)" />
                 <ComboBox x:Name="RightTrigCombo" SelectedIndex="0" HorizontalAlignment="Stretch" />
                 <Grid ColumnDefinitions="*,Auto"><TextBlock Text="Start Position (0–255)" Classes="dim" /><TextBlock Grid.Column="1" x:Name="RStartValTxt" Text="60" Classes="dim" FontWeight="SemiBold" /></Grid>
@@ -489,18 +594,38 @@
                 <Slider x:Name="RForceSlider" Minimum="0" Maximum="255" Value="220" ValueChanged="OnTriggerSliderChanged" />
                 <Grid ColumnDefinitions="*,Auto"><TextBlock Text="Vibration Freq (5–60 Hz)" Classes="dim" /><TextBlock Grid.Column="1" x:Name="RFreqValTxt" Text="25 Hz" Classes="dim" FontWeight="SemiBold" /></Grid>
                 <Slider x:Name="RFreqSlider" Minimum="5" Maximum="60" Value="25" ValueChanged="OnTriggerSliderChanged" />
-                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,6,0,0">
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
                   <Button Content="Apply R2" Click="OnApplyRightTriggerClick" Classes="accent" />
                   <Button Content="Follow Game" Click="OnAutoRightTriggerClick" />
                 </StackPanel>
               </StackPanel>
             </Border>
           </Grid>
+
+          <!-- Moved cleanly from Dashboard: Impulse Triggers Card -->
+          <Border Classes="card" Padding="15,12">
+            <Grid ColumnDefinitions="1.1*,1.2*,Auto">
+              <StackPanel Spacing="2" VerticalAlignment="Center">
+                <TextBlock Classes="hdr" Text="Impulse Triggers (Rumble → L2 / R2 0x26)" Margin="0" />
+                <TextBlock Classes="dim" Text="Translates game rumble into dynamic adaptive trigger kicks when a trigger is on Follow Game." TextWrapping="Wrap" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Spacing="6" Margin="14,0" VerticalAlignment="Center">
+                <ComboBox x:Name="ImpulseModeCombo" HorizontalAlignment="Stretch" SelectionChanged="OnImpulseModeChanged" />
+                <Grid ColumnDefinitions="65,*,42">
+                  <TextBlock Text="Strength:" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                  <Slider x:Name="ImpulseStrengthSlider" Grid.Column="1" Minimum="0" Maximum="100" Value="85"
+                          ValueChanged="OnImpulseStrengthChanged" Margin="4,0" />
+                  <TextBlock x:Name="ImpulseStrengthLabel" Grid.Column="2" Text="85%" VerticalAlignment="Center" HorizontalAlignment="Right" FontWeight="SemiBold" />
+                </Grid>
+              </StackPanel>
+              <Button Grid.Column="2" Content="Test Impulse" Click="OnTestImpulseTriggersClick" Classes="accent" VerticalAlignment="Center" />
+            </Grid>
+          </Border>
         </StackPanel>
       </ScrollViewer>
 
-      <!-- PAGE 4: LIGHTING, THEME & MIC -->
-      <ScrollViewer x:Name="Page4" IsVisible="False">
+      <!-- PAGE 6: LIGHTING, THEME & MIC -->
+      <ScrollViewer x:Name="Page6" Classes="page" IsVisible="False">
         <StackPanel Spacing="14">
           <StackPanel Spacing="2">
             <TextBlock Classes="title" Text="Lighting, App Theme &amp; Mic" />
@@ -564,30 +689,30 @@
         </StackPanel>
       </ScrollViewer>
 
-      <!-- PAGE 5: FIRMWARE & PICO SETUP -->
-      <ScrollViewer x:Name="Page5" IsVisible="False">
-        <StackPanel Spacing="14">
+      <!-- PAGE 7: FIRMWARE & PICO SETUP -->
+      <ScrollViewer x:Name="Page7" Classes="page" IsVisible="False">
+        <StackPanel Spacing="11">
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Spacing="2">
               <TextBlock Classes="title" Text="Firmware &amp; Pico Setup" />
               <TextBlock Classes="dim" Text="Offline bundled Pico 2 W firmware installer, flash nuke tool, controller pairing &amp; standalone controls." />
             </StackPanel>
             <Border Grid.Column="1" Classes="pill" VerticalAlignment="Center" Padding="12,6">
-              <TextBlock x:Name="FwBundledBadgeTxt" Text="Bundled FW: v0.2.0" FontSize="12" FontWeight="SemiBold"
+              <TextBlock x:Name="FwBundledBadgeTxt" Text="Bundled FW: v1.0" FontSize="12" FontWeight="SemiBold"
                          Foreground="{DynamicResource NavActiveFgBrush}" />
             </Border>
           </Grid>
 
           <!-- Card 1: Smart Pico Detection + Bundled Install / Nuke -->
-          <Border Classes="card">
-            <StackPanel Spacing="11">
+          <Border Classes="card" Padding="14,12">
+            <StackPanel Spacing="9">
               <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Spacing="3">
+                <StackPanel Spacing="2">
                   <TextBlock Classes="hdr" Text="Raspberry Pi Pico 2 W Firmware Manager" />
                   <TextBlock x:Name="PicoProbeSummaryTxt" Text="Detecting Pico hardware..." FontSize="13"
                              Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
                 </StackPanel>
-                <Border Grid.Column="1" Classes="pill" VerticalAlignment="Top" Padding="10,5">
+                <Border Grid.Column="1" Classes="pill" VerticalAlignment="Top" Padding="10,4">
                   <TextBlock x:Name="PicoProbeStatePill" Text="Scanning..." FontSize="11" FontWeight="SemiBold"
                              Foreground="{DynamicResource TextPrimaryBrush}" />
                 </Border>
@@ -595,14 +720,13 @@
 
               <WrapPanel Orientation="Horizontal">
                 <Button x:Name="BtnInstallBundledFw" Content="Install / Update Bundled Firmware"
-                        Click="OnInstallBundledFirmwareClick" Classes="success" Margin="0,0,8,6" />
+                        Click="OnInstallBundledFirmwareClick" Classes="success" Margin="0,0,8,4" />
                 <Button x:Name="BtnNukePico" Content="Nuke Pico Flash (Factory Reset)"
-                        Click="OnNukePromptClick" Classes="danger" Margin="0,0,8,6" />
+                        Click="OnNukePromptClick" Classes="danger" Margin="0,0,8,4" />
                 <Button x:Name="BtnCancelFwOp" Content="Cancel Wait" Click="OnCancelFwOpClick"
-                        IsVisible="False" Margin="0,0,8,6" />
+                        IsVisible="False" Margin="0,0,8,4" />
               </WrapPanel>
 
-              <!-- 2-Step Safety Confirmation for Flash Nuke -->
               <Border x:Name="NukeConfirmBox" Classes="subcard" IsVisible="False" BorderBrush="#EF4444" BorderThickness="1.2">
                 <StackPanel Spacing="8">
                   <TextBlock Text="Erase ALL flash memory on Pico 2 W?" FontWeight="Bold" FontSize="13" Foreground="#FCA5A5" />
@@ -615,7 +739,7 @@
                 </StackPanel>
               </Border>
 
-              <Border Classes="subcard" Padding="11,8">
+              <Border Classes="subcard" Padding="10,7">
                 <TextBlock x:Name="FwActionStatusTxt" Classes="dim"
                            Text="Ready. Plug a blank Pico (while holding BOOTSEL) or an active SensaBridge Pico into USB." TextWrapping="Wrap" />
               </Border>
@@ -623,8 +747,8 @@
           </Border>
 
           <!-- Card 2: Guided Controller Pairing & Bond Management -->
-          <Border x:Name="PairingGuideCard" Classes="card">
-            <StackPanel Spacing="10">
+          <Border x:Name="PairingGuideCard" Classes="card" Padding="14,12">
+            <StackPanel Spacing="8">
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Classes="hdr" Text="Controller Bluetooth Pairing Wizard" />
                 <Border Grid.Column="1" Classes="pill" Padding="10,4">
@@ -632,23 +756,23 @@
                              Foreground="{DynamicResource TextSecondaryBrush}" />
                 </Border>
               </Grid>
-              <Border Classes="subcard" Padding="12,10">
-                <StackPanel Spacing="5">
-                  <TextBlock Text="When do I need to pair? (First-time setup or after Nuke / Reset)" FontWeight="SemiBold" FontSize="13" />
+              <Border Classes="subcard" Padding="11,8">
+                <StackPanel Spacing="3">
+                  <TextBlock Text="First-time setup or after Nuke / Reset (firmware updates keep your pairing):" FontWeight="SemiBold" FontSize="12" />
                   <TextBlock Classes="dim" TextWrapping="Wrap"
-                             Text="Firmware updates preserve existing pairing (just press PS on your controller to connect). Only to pair a new or wiped Pico:&#10;1. Hold Share (Create) + PS button on your Sensa for ~3 seconds until the lightbar double-blinks.&#10;2. Click 'Start Pairing Scan' below (or press Pico BOOTSEL 3×) — Pico connects &amp; remembers your controller permanently." />
+                             Text="1. Hold Share (Create) + PS on your Sensa for ~3s until the lightbar double-blinks.  2. Click 'Start Pairing Scan' (or press Pico BOOTSEL 3×)." />
                 </StackPanel>
               </Border>
               <WrapPanel Orientation="Horizontal">
-                <Button Content="Start Pairing Scan (45s)" Click="OnPairNewClick" Classes="accent" Margin="0,0,8,6" />
-                <Button Content="Reset All Paired Bonds" Click="OnForgetBondClick" Classes="danger" Margin="0,0,0,6" />
+                <Button Content="Start Pairing Scan (45s)" Click="OnPairNewClick" Classes="accent" Margin="0,0,8,2" />
+                <Button Content="Reset All Paired Bonds" Click="OnForgetBondClick" Classes="danger" Margin="0,0,0,2" />
               </WrapPanel>
             </StackPanel>
           </Border>
 
           <!-- Card 3: Standalone Flash Storage & Physical BOOTSEL Reference -->
-          <Border Classes="card">
-            <StackPanel Spacing="10">
+          <Border Classes="card" Padding="14,12">
+            <StackPanel Spacing="8">
               <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Spacing="2">
                   <TextBlock Classes="hdr" Text="Standalone Pico Memory &amp; Physical Button Controls" />
@@ -656,13 +780,12 @@
                 </StackPanel>
                 <Button Grid.Column="1" Content="Save Profile to Pico Flash" Click="OnSaveFlashClick" VerticalAlignment="Center" />
               </Grid>
-              <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" />
               <WrapPanel Orientation="Horizontal">
-                <Border Classes="pill" Margin="0,0,6,6"><TextBlock Text="1× BOOTSEL: Connect / Disconnect Controller" FontSize="11" /></Border>
-                <Border Classes="pill" Margin="0,0,6,6"><TextBlock Text="2× BOOTSEL: Switch DualSense ↔ Xbox 360" FontSize="11" /></Border>
-                <Border Classes="pill" Margin="0,0,6,6"><TextBlock Text="3× BOOTSEL: Pair New Controller" FontSize="11" /></Border>
-                <Border Classes="pill" Margin="0,0,6,6"><TextBlock Text="4× BOOTSEL: Reset All Bonds" FontSize="11" /></Border>
-                <Border Classes="pill" Margin="0,0,0,6"><TextBlock Text="Hold 2s BOOTSEL: Firmware Flash Mode" FontSize="11" /></Border>
+                <Border Classes="pill" Margin="0,0,6,4"><TextBlock Text="1× BOOTSEL: Connect / Disconnect" FontSize="11" /></Border>
+                <Border Classes="pill" Margin="0,0,6,4"><TextBlock Text="2× BOOTSEL: DualSense ↔ Xbox 360" FontSize="11" /></Border>
+                <Border Classes="pill" Margin="0,0,6,4"><TextBlock Text="3× BOOTSEL: Pair Controller" FontSize="11" /></Border>
+                <Border Classes="pill" Margin="0,0,6,4"><TextBlock Text="4× BOOTSEL: Reset Bonds" FontSize="11" /></Border>
+                <Border Classes="pill" Margin="0,0,0,4"><TextBlock Text="Hold 2s BOOTSEL: Flash Mode" FontSize="11" /></Border>
               </WrapPanel>
               <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" />
               <CheckBox x:Name="DeveloperModeChk" Content="Enable Developer Console &amp; Diagnostics (Ctrl+Shift+D)"
@@ -672,8 +795,8 @@
         </StackPanel>
       </ScrollViewer>
 
-      <!-- PAGE 6: DEVELOPER CONSOLE (Hidden unless Developer Mode enabled) -->
-      <Grid x:Name="Page6" RowDefinitions="Auto,*,Auto" IsVisible="False">
+      <!-- PAGE 8: DEVELOPER CONSOLE (Hidden unless Developer Mode enabled) -->
+      <Grid x:Name="Page8" RowDefinitions="Auto,*,Auto" IsVisible="False">
         <StackPanel Spacing="12" Margin="0,0,0,10">
           <StackPanel Spacing="2">
             <TextBlock Classes="title" Text="Developer Console &amp; Online Updates" />

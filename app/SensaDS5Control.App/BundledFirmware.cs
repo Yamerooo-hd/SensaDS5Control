@@ -15,7 +15,7 @@ public static class BundledFirmware
                 var txt = Encoding.UTF8.GetString(bytes).Trim();
                 if (!string.IsNullOrEmpty(txt)) return txt;
             }
-            return "0.2.0";
+            return "1.0";
         }
     }
 

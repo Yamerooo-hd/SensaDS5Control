@@ -176,7 +176,7 @@ public partial class MainWindow : Window
         _loadingUi = false;
 
         NavConsoleBtn.IsVisible = enabled;
-        if (!enabled && _activeNavIndex == 6)
+        if (!enabled && _activeNavIndex == 8)
         {
             SelectNavPage(0);
         }
@@ -191,8 +191,8 @@ public partial class MainWindow : Window
     private void SelectNavPage(int idx)
     {
         _activeNavIndex = idx;
-        Control[] pages = [Page0, Page1, Page2, Page3, Page4, Page5, Page6];
-        Button[] navBtns = [NavDashBtn, NavTesterBtn, NavHapticsBtn, NavTriggersBtn, NavLightingBtn, NavFirmwareBtn, NavConsoleBtn];
+        Control[] pages = [Page0, Page1, Page2, Page3, Page4, Page5, Page6, Page7, Page8];
+        Button[] navBtns = [NavDashBtn, NavInputBtn, NavProfilesBtn, NavTesterBtn, NavHapticsBtn, NavTriggersBtn, NavLightingBtn, NavFirmwareBtn, NavConsoleBtn];
         for (int i = 0; i < pages.Length; i++)
         {
             pages[i].IsVisible = i == idx;
@@ -270,12 +270,14 @@ public partial class MainWindow : Window
         _mouse.GyroOnlyOnL2 = _mouse.GyroActivationMode == 0;
         _mouse.TouchpadTapToClick = _settings.TouchpadTapToClick;
         StickCurveCombo.SelectedIndex = Math.Clamp(_settings.StickCurve, 0, 2);
+        UpdateStickCurveDescription(_settings.StickCurve);
         StickOuterDzSlider.Value = Math.Clamp(_settings.StickOuterDzPct, 0, 15);
         StickOuterDzLabel.Text = $"{Math.Clamp(_settings.StickOuterDzPct, 0, 15)}%";
         StickAntiDzSlider.Value = Math.Clamp(_settings.StickAntiDzPct, 0, 20);
         StickAntiDzLabel.Text = $"{Math.Clamp(_settings.StickAntiDzPct, 0, 20)}%";
         IdleSleepCombo.SelectedIndex = _settings.IdleSleepMin switch { 0 => 0, <= 5 => 1, <= 10 => 2, <= 15 => 3, _ => 4 };
         AutoSwitchProfileChk.IsChecked = _settings.AutoSwitchProfiles;
+        UpdateDashProfileSummary();
 
         StickDeadzoneSlider.Value = _settings.StickDeadzonePct;
         StickDeadzoneLabel.Text = $"{_settings.StickDeadzonePct}%";
@@ -721,6 +723,7 @@ public partial class MainWindow : Window
                 _settings.Save();
                 IdleSleepCombo.SelectedIndex = _settings.IdleSleepMin switch { 0 => 0, <= 5 => 1, <= 10 => 2, <= 15 => 3, _ => 4 };
                 StickCurveCombo.SelectedIndex = Math.Clamp(_settings.StickCurve, 0, 2);
+                UpdateStickCurveDescription(_settings.StickCurve);
                 StickOuterDzSlider.Value = Math.Clamp(_settings.StickOuterDzPct, 0, 15);
                 StickOuterDzLabel.Text = $"{Math.Clamp(_settings.StickOuterDzPct, 0, 15)}%";
                 StickAntiDzSlider.Value = Math.Clamp(_settings.StickAntiDzPct, 0, 20);
@@ -905,7 +908,7 @@ public partial class MainWindow : Window
             HapticRBar.Value = hr;
 
             DashControllerDiagram.UpdateTelemetry(s, _settings.LedR, _settings.LedG, _settings.LedB, _settings.LedOverride);
-            if (_activeNavIndex == 1)
+            if (_activeNavIndex == 3)
                 UpdateTesterPage(s);
         });
     }
@@ -914,12 +917,12 @@ public partial class MainWindow : Window
     {
         TesterControllerDiagram.UpdateTelemetry(s, _settings.LedR, _settings.LedG, _settings.LedB, _settings.LedOverride);
 
-        Canvas.SetLeft(LeftStickDot, (s.Lx / 255.0) * 104 + 2);
-        Canvas.SetTop(LeftStickDot, (s.Ly / 255.0) * 104 + 2);
+        Canvas.SetLeft(LeftStickDot, (s.Lx / 255.0) * 92 + 3);
+        Canvas.SetTop(LeftStickDot, (s.Ly / 255.0) * 92 + 3);
         LeftStickTxt.Text = $"{s.Lx}, {s.Ly}";
 
-        Canvas.SetLeft(RightStickDot, (s.Rx / 255.0) * 104 + 2);
-        Canvas.SetTop(RightStickDot, (s.Ry / 255.0) * 104 + 2);
+        Canvas.SetLeft(RightStickDot, (s.Rx / 255.0) * 92 + 3);
+        Canvas.SetTop(RightStickDot, (s.Ry / 255.0) * 92 + 3);
         RightStickTxt.Text = $"{s.Rx}, {s.Ry}";
 
         L2Bar.Value = s.L2;
@@ -952,14 +955,14 @@ public partial class MainWindow : Window
         Touch0Dot.IsVisible = s.Touch0Down;
         if (s.Touch0Down)
         {
-            Canvas.SetLeft(Touch0Dot, Math.Clamp(s.Touch0X / 1920.0 * 214, 0, 214));
-            Canvas.SetTop(Touch0Dot, Math.Clamp(s.Touch0Y / 1080.0 * 104, 0, 104));
+            Canvas.SetLeft(Touch0Dot, Math.Clamp(s.Touch0X / 1920.0 * 194, 0, 194));
+            Canvas.SetTop(Touch0Dot, Math.Clamp(s.Touch0Y / 1080.0 * 94, 0, 94));
         }
         Touch1Dot.IsVisible = s.Touch1Down;
         if (s.Touch1Down)
         {
-            Canvas.SetLeft(Touch1Dot, Math.Clamp(s.Touch1X / 1920.0 * 214, 0, 214));
-            Canvas.SetTop(Touch1Dot, Math.Clamp(s.Touch1Y / 1080.0 * 104, 0, 104));
+            Canvas.SetLeft(Touch1Dot, Math.Clamp(s.Touch1X / 1920.0 * 194, 0, 194));
+            Canvas.SetTop(Touch1Dot, Math.Clamp(s.Touch1Y / 1080.0 * 94, 0, 94));
         }
         TouchTxt.Text = $"Touch 0: {(s.Touch0Down ? $"{s.Touch0X},{s.Touch0Y}" : "--")} | Touch 1: {(s.Touch1Down ? $"{s.Touch1X},{s.Touch1Y}" : "--")}";
     }
@@ -1148,6 +1151,49 @@ public partial class MainWindow : Window
 
     private void OnTestSpeakerClick(object? s, RoutedEventArgs e) => _pico.TriggerTestSpeaker(900);
 
+    private void OnJumpInputClick(object? sender, RoutedEventArgs e) => SelectNavPage(1);
+    private void OnJumpProfilesClick(object? sender, RoutedEventArgs e) => SelectNavPage(2);
+    private void OnJumpTesterClick(object? sender, RoutedEventArgs e) => SelectNavPage(3);
+
+    private void OnResetStickDefaultsClick(object? sender, RoutedEventArgs e)
+    {
+        _loadingUi = true;
+        StickDeadzoneSlider.Value = 4;
+        StickDeadzoneLabel.Text = "4%";
+        StickCurveCombo.SelectedIndex = 0;
+        StickOuterDzSlider.Value = 0;
+        StickOuterDzLabel.Text = "0%";
+        StickAntiDzSlider.Value = 0;
+        StickAntiDzLabel.Text = "0%";
+        UpdateStickCurveDescription(0);
+        _loadingUi = false;
+
+        _settings.StickDeadzonePct = 4;
+        _settings.StickCurve = 0;
+        _settings.StickOuterDzPct = 0;
+        _settings.StickAntiDzPct = 0;
+        _settings.Save();
+        _pico.SetStickDeadzone(4);
+        _pico.SetStickTuning(0, 0, 0);
+        FlashSyncBadgeTxt.Text = "Pico Flash: Auto-Saved";
+    }
+
+    private void UpdateStickCurveDescription(int curve)
+    {
+        StickCurveDescTxt.Text = curve switch
+        {
+            1 => "Softens tiny center movements for fine micro-aiming.",
+            2 => "Ramps sensitivity faster near the edge for quick flicks.",
+            _ => "1:1 raw analog output across the full range.",
+        };
+    }
+
+    private void UpdateDashProfileSummary()
+    {
+        var prof = string.IsNullOrWhiteSpace(_settings.ActiveProfileName) ? "Default" : _settings.ActiveProfileName;
+        DashProfileSummaryTxt.Text = $"Profile: {prof} • Auto-Switch {(_settings.AutoSwitchProfiles ? "ON" : "OFF")}";
+    }
+
     private void OnGyroActivationChanged(object? sender, SelectionChangedEventArgs e) => OnMouseSettingsChanged(sender, e);
 
     private void OnStickTuningChanged(object? sender, SelectionChangedEventArgs e) => ApplyStickTuning();
@@ -1161,6 +1207,7 @@ public partial class MainWindow : Window
         int anti = Math.Clamp((int)Math.Round(StickAntiDzSlider.Value), 0, 20);
         StickOuterDzLabel.Text = $"{outer}%";
         StickAntiDzLabel.Text = $"{anti}%";
+        UpdateStickCurveDescription(curve);
         _settings.StickCurve = curve;
         _settings.StickOuterDzPct = outer;
         _settings.StickAntiDzPct = anti;
@@ -1203,6 +1250,7 @@ public partial class MainWindow : Window
             ProfileExeBox.Text = prof.ExeName;
         }
         _loadingUi = prev;
+        UpdateDashProfileSummary();
     }
 
     private void ApplySelectedProfile(ControllerProfile profile)
@@ -1270,6 +1318,7 @@ public partial class MainWindow : Window
         if (_loadingUi) return;
         _settings.AutoSwitchProfiles = AutoSwitchProfileChk.IsChecked == true;
         _settings.Save();
+        UpdateDashProfileSummary();
     }
 
     private void CheckForegroundProfileAutoSwitch()
