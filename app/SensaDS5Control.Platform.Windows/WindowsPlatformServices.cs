@@ -1,4 +1,5 @@
 using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 using System.Diagnostics;
 using System.IO.Ports;
 using System.Runtime.InteropServices;
@@ -35,6 +36,102 @@ public sealed class WindowsPlatformServices : IPlatformServices
             return new PicoHardwareProbe(PicoHardwareState.GenericPicoCom, genericPort.Port, null);
 
         return new PicoHardwareProbe(PicoHardwareState.NotConnected, null, null);
+    }
+
+    public DirectControllerProbe? ProbeDirectController()
+    {
+        HidD_GetHidGuid(out Guid hidGuid);
+        nint devInfo = SetupDiGetClassDevs(ref hidGuid, null, nint.Zero, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+        if (devInfo == nint.Zero || devInfo == new nint(-1))
+            return null;
+
+        DirectControllerProbe? btFallback = null;
+        try
+        {
+            var ifaceData = new SP_DEVICE_INTERFACE_DATA { cbSize = (uint)Marshal.SizeOf<SP_DEVICE_INTERFACE_DATA>() };
+            for (uint idx = 0; SetupDiEnumDeviceInterfaces(devInfo, nint.Zero, ref hidGuid, idx, ref ifaceData); idx++)
+            {
+                SetupDiGetDeviceInterfaceDetail(devInfo, ref ifaceData, nint.Zero, 0, out int reqSize, nint.Zero);
+                if (reqSize <= 4) continue;
+
+                string? path = null;
+                nint detailBuf = Marshal.AllocHGlobal(reqSize);
+                try
+                {
+                    Marshal.WriteInt32(detailBuf, nint.Size == 8 ? 8 : 6);
+                    if (SetupDiGetDeviceInterfaceDetail(devInfo, ref ifaceData, detailBuf, reqSize, out _, nint.Zero))
+                        path = Marshal.PtrToStringUni(detailBuf + 4);
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(detailBuf);
+                }
+                if (string.IsNullOrEmpty(path)) continue;
+                if (!path.Contains("vid_054c", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!path.Contains("pid_0ce6", StringComparison.OrdinalIgnoreCase) &&
+                    !path.Contains("pid_0df2", StringComparison.OrdinalIgnoreCase)) continue;
+
+                using var h = CreateFileW(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nint.Zero, OPEN_EXISTING, 0, nint.Zero);
+                if (h.IsInvalid) continue;
+
+                var attr = new HIDD_ATTRIBUTES { Size = Marshal.SizeOf<HIDD_ATTRIBUTES>() };
+                if (!HidD_GetAttributes(h, ref attr)) continue;
+                if (attr.VendorID != 0x054C || (attr.ProductID != 0x0CE6 && attr.ProductID != 0x0DF2)) continue;
+
+                if (!HidD_GetPreparsedData(h, out nint pp)) continue;
+                HIDP_CAPS caps;
+                bool okCaps;
+                try { okCaps = HidP_GetCaps(pp, out caps) == HIDP_STATUS_SUCCESS; }
+                finally { HidD_FreePreparsedData(pp); }
+                if (!okCaps || caps.UsagePage != 0x0001 || caps.Usage != 0x0005) continue;
+
+                bool isBt = path.Contains("bth", StringComparison.OrdinalIgnoreCase) ||
+                            caps.InputReportByteLength >= 78 || caps.OutputReportByteLength >= 78;
+
+                string prod = "DualSense / Sensa";
+                var nameBuf = new byte[256];
+                if (HidD_GetProductString(h, nameBuf, (uint)nameBuf.Length))
+                {
+                    var s = Encoding.Unicode.GetString(nameBuf).Split('\0')[0].Trim();
+                    if (!string.IsNullOrWhiteSpace(s)) prod = s;
+                }
+
+                var found = new DirectControllerProbe(
+                    DevicePath: path,
+                    DisplayName: $"{prod} ({(isBt ? "PC Bluetooth" : "USB Wired")})",
+                    IsBluetooth: isBt,
+                    VendorId: attr.VendorID,
+                    ProductId: attr.ProductID,
+                    InputReportLength: caps.InputReportByteLength,
+                    OutputReportLength: caps.OutputReportByteLength);
+
+                if (!isBt) return found; // Prefer USB wired if both USB & BT are active
+                btFallback ??= found;
+            }
+        }
+        finally
+        {
+            SetupDiDestroyDeviceInfoList(devInfo);
+        }
+        return btFallback;
+    }
+
+    public IDirectDualSenseTransport? OpenDirectDualSense(DirectControllerProbe probe)
+    {
+        var handle = CreateFileW(
+            probe.DevicePath,
+            GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            nint.Zero,
+            OPEN_EXISTING,
+            FILE_FLAG_OVERLAPPED,
+            nint.Zero);
+        if (handle.IsInvalid)
+        {
+            handle.Dispose();
+            return null;
+        }
+        return new WindowsDirectDualSenseTransport(handle, probe);
     }
 
     public async Task<bool> TryEnterBootsel1200BaudAsync(string comPort, CancellationToken ct)
@@ -397,4 +494,159 @@ public sealed class WindowsPlatformServices : IPlatformServices
         int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, ref Guid pguidEventContext);
         int GetMute([MarshalAs(UnmanagedType.Bool)] out bool pbMute);
     }
+
+    private sealed class WindowsDirectDualSenseTransport : IDirectDualSenseTransport
+    {
+        private readonly SafeFileHandle _handle;
+        private readonly FileStream _stream;
+        private volatile bool _disposed;
+
+        public bool IsOpen => !_disposed && !_handle.IsInvalid && !_handle.IsClosed;
+        public bool IsBluetooth { get; }
+        public string DeviceName { get; }
+        public int InputReportLength { get; }
+        public int OutputReportLength { get; }
+
+        public WindowsDirectDualSenseTransport(SafeFileHandle handle, DirectControllerProbe probe)
+        {
+            _handle = handle;
+            IsBluetooth = probe.IsBluetooth;
+            DeviceName = probe.DisplayName;
+            InputReportLength = Math.Max(probe.InputReportLength, probe.IsBluetooth ? 78 : 64);
+            OutputReportLength = Math.Max(probe.OutputReportLength, probe.IsBluetooth ? 78 : 48);
+            _stream = new FileStream(handle, FileAccess.ReadWrite, Math.Max(128, InputReportLength), isAsync: true);
+        }
+
+        public async Task<int> ReadInputAsync(byte[] buffer, CancellationToken ct)
+        {
+            if (_disposed) return 0;
+            return await _stream.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, InputReportLength)), ct);
+        }
+
+        public bool WriteOutputReport(byte[] report)
+        {
+            if (!IsOpen) return false;
+            var buf = report.Length == OutputReportLength ? report : ResizePad(report, OutputReportLength);
+            try
+            {
+                _stream.Write(buf, 0, buf.Length);
+                return true;
+            }
+            catch
+            {
+                try { return HidD_SetOutputReport(_handle, buf, (uint)buf.Length); }
+                catch { return false; }
+            }
+        }
+
+        public bool GetFeatureReport(byte[] report)
+        {
+            if (!IsOpen) return false;
+            try { return HidD_GetFeature(_handle, report, (uint)report.Length); }
+            catch { return false; }
+        }
+
+        private static byte[] ResizePad(byte[] src, int len)
+        {
+            var dst = new byte[len];
+            Buffer.BlockCopy(src, 0, dst, 0, Math.Min(src.Length, len));
+            return dst;
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            try { _stream.Dispose(); } catch { }
+            try { _handle.Dispose(); } catch { }
+        }
+    }
+
+    private const uint GENERIC_READ = 0x80000000;
+    private const uint GENERIC_WRITE = 0x40000000;
+    private const uint FILE_SHARE_READ = 0x00000001;
+    private const uint FILE_SHARE_WRITE = 0x00000002;
+    private const uint OPEN_EXISTING = 3;
+    private const uint FILE_FLAG_OVERLAPPED = 0x40000000;
+    private const int HIDP_STATUS_SUCCESS = 0x00110000;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SP_DEVICE_INTERFACE_DATA
+    {
+        public uint cbSize;
+        public Guid InterfaceClassGuid;
+        public uint Flags;
+        public nint Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct HIDD_ATTRIBUTES
+    {
+        public int Size;
+        public ushort VendorID;
+        public ushort ProductID;
+        public ushort VersionNumber;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct HIDP_CAPS
+    {
+        public ushort Usage;
+        public ushort UsagePage;
+        public ushort InputReportByteLength;
+        public ushort OutputReportByteLength;
+        public ushort FeatureReportByteLength;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 17)]
+        public ushort[] Reserved;
+        public ushort NumberLinkCollectionNodes;
+        public ushort NumberInputButtonCaps;
+        public ushort NumberInputValueCaps;
+        public ushort NumberInputDataIndices;
+        public ushort NumberOutputButtonCaps;
+        public ushort NumberOutputValueCaps;
+        public ushort NumberOutputDataIndices;
+        public ushort NumberFeatureButtonCaps;
+        public ushort NumberFeatureValueCaps;
+        public ushort NumberFeatureDataIndices;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(
+        string lpFileName, uint dwDesiredAccess, uint dwShareMode, nint lpSecurityAttributes,
+        uint dwCreationDisposition, uint dwFlagsAndAttributes, nint hTemplateFile);
+
+    [DllImport("setupapi.dll", SetLastError = true)]
+    private static extern bool SetupDiEnumDeviceInterfaces(
+        nint deviceInfoSet, nint deviceInfoData, ref Guid interfaceClassGuid,
+        uint memberIndex, ref SP_DEVICE_INTERFACE_DATA deviceInterfaceData);
+
+    [DllImport("setupapi.dll", EntryPoint = "SetupDiGetDeviceInterfaceDetailW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool SetupDiGetDeviceInterfaceDetail(
+        nint deviceInfoSet, ref SP_DEVICE_INTERFACE_DATA deviceInterfaceData,
+        nint deviceInterfaceDetailData, int deviceInterfaceDetailDataSize,
+        out int requiredSize, nint deviceInfoData);
+
+    [DllImport("hid.dll")]
+    private static extern void HidD_GetHidGuid(out Guid hidGuid);
+
+    [DllImport("hid.dll", SetLastError = true)]
+    private static extern bool HidD_GetAttributes(SafeFileHandle hidDeviceObject, ref HIDD_ATTRIBUTES attributes);
+
+    [DllImport("hid.dll", SetLastError = true)]
+    private static extern bool HidD_GetPreparsedData(SafeFileHandle hidDeviceObject, out nint preparsedData);
+
+    [DllImport("hid.dll", SetLastError = true)]
+    private static extern bool HidD_FreePreparsedData(nint preparsedData);
+
+    [DllImport("hid.dll")]
+    private static extern int HidP_GetCaps(nint preparsedData, out HIDP_CAPS capabilities);
+
+    [DllImport("hid.dll", SetLastError = true)]
+    private static extern bool HidD_GetProductString(SafeFileHandle hidDeviceObject, [Out] byte[] buffer, uint bufferLength);
+
+    [DllImport("hid.dll", SetLastError = true)]
+    private static extern bool HidD_GetFeature(SafeFileHandle hidDeviceObject, [In, Out] byte[] reportBuffer, uint reportBufferLength);
+
+    [DllImport("hid.dll", SetLastError = true)]
+    private static extern bool HidD_SetOutputReport(SafeFileHandle hidDeviceObject, [In] byte[] reportBuffer, uint reportBufferLength);
 }

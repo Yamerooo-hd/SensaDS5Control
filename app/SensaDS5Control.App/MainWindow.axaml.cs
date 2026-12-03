@@ -15,6 +15,7 @@ public partial class MainWindow : Window
 {
     private readonly IPlatformServices _platform = new WindowsPlatformServices();
     private readonly PicoBridgeClient _pico = new();
+    private readonly DirectDualSenseClient _direct = new();
     private readonly MouseMapper _mouse = new();
     private readonly AppSettings _settings;
     private readonly StringBuilder _logSb = new();
@@ -92,6 +93,9 @@ public partial class MainWindow : Window
         _pico.TelemetryReceived += OnTelemetryReceived;
         _pico.ConfigReceived += OnPicoConfigReceived;
         _pico.LogLineReceived += OnLogReceived;
+
+        _direct.ConnectionChanged += OnDirectConnectionChanged;
+        _direct.TelemetryReceived += OnTelemetryReceived;
 
         UpdateMicButtonText();
         _ = PollPicoUsbHotplugAsync();
@@ -382,24 +386,41 @@ public partial class MainWindow : Window
             var probe = await Task.Run(() => _platform.ProbePicoHardware());
             UpdatePicoProbeCard(probe);
 
-            if (probe.State != PicoHardwareState.SensaBridgeActive || probe.ComPort == null)
+            if (probe.State == PicoHardwareState.SensaBridgeActive && probe.ComPort != null)
             {
-                if (_pico.IsConnected || _pico.ActivePortName != null)
-                    _pico.NotifyUsbRemoved();
-                return;
-            }
+                if (_direct.IsConnected)
+                    _direct.Disconnect("Switching to Pico 2 W bridge");
 
-            if (_pico.IsConnected)
-            {
-                if (_pico.ActivePortName != null &&
-                    !string.Equals(_pico.ActivePortName, probe.ComPort, StringComparison.OrdinalIgnoreCase))
+                if (_pico.IsConnected)
                 {
-                    _pico.NotifyUsbRemoved();
+                    if (_pico.ActivePortName != null &&
+                        !string.Equals(_pico.ActivePortName, probe.ComPort, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _pico.NotifyUsbRemoved();
+                    }
+                    return;
                 }
+
+                await _pico.ConnectAsync(probe.ComPort, wakeController: false);
                 return;
             }
 
-            await _pico.ConnectAsync(probe.ComPort, wakeController: false);
+            if (_pico.IsConnected || _pico.ActivePortName != null)
+                _pico.NotifyUsbRemoved();
+
+            var directProbe = await Task.Run(() => _platform.ProbeDirectController());
+            if (directProbe == null)
+            {
+                if (_direct.IsConnected)
+                    _direct.Disconnect("Controller disconnected");
+                return;
+            }
+
+            if (!_direct.IsConnected ||
+                !string.Equals(_direct.ActiveDevicePath, directProbe.DevicePath, StringComparison.OrdinalIgnoreCase))
+            {
+                await Task.Run(() => _direct.Connect(_platform, directProbe));
+            }
         }
         catch { }
         finally
@@ -567,18 +588,27 @@ public partial class MainWindow : Window
             return;
         }
 
-        StatusText.Text = "Searching for Pico USB...";
+        if (_direct.IsConnected)
+        {
+            _direct.Disconnect("Disconnected by user");
+            return;
+        }
+
+        StatusText.Text = "Searching for Controller / Pico...";
         var ports = await Task.Run(() => _platform.DiscoverPicoComPorts());
         if (ports.Count > 0)
         {
             await _pico.ConnectAsync(ports[0], wakeController: true);
+            return;
         }
-        else
-        {
-            StatusText.Text = "Pico USB Not Found";
-            SubStatusText.Text = "Plug Pico 2 W into USB (or use Firmware & Pico tab)";
-            StatusDot.Fill = DotGray;
-        }
+
+        var directProbe = await Task.Run(() => _platform.ProbeDirectController());
+        if (directProbe != null && await Task.Run(() => _direct.Connect(_platform, directProbe)))
+            return;
+
+        StatusText.Text = "No Device Found";
+        SubStatusText.Text = "Plug in Pico 2 W, plug controller USB Wired, or pair via Windows Bluetooth";
+        StatusDot.Fill = DotGray;
     }
 
     private void OnPairNewClick(object? sender, RoutedEventArgs e)
@@ -631,12 +661,91 @@ public partial class MainWindow : Window
         ConnectBtn.Classes.Add(isConnectedController ? "danger" : "accent");
     }
 
+    private void SetTransportCapabilities(bool directActive)
+    {
+        bool picoFeatures = !directActive;
+        BtnUsbDs5.IsEnabled = picoFeatures;
+        BtnUsbX360.IsEnabled = picoFeatures;
+        BtnPoll250.IsEnabled = picoFeatures;
+        BtnPoll500.IsEnabled = picoFeatures;
+        BtnPoll1000.IsEnabled = picoFeatures;
+        StickDeadzoneSlider.IsEnabled = picoFeatures;
+        StickCurveCombo.IsEnabled = picoFeatures;
+        StickOuterDzSlider.IsEnabled = picoFeatures;
+        StickAntiDzSlider.IsEnabled = picoFeatures;
+        IdleSleepCombo.IsEnabled = picoFeatures;
+        ImpulseModeCombo.IsEnabled = picoFeatures;
+        ImpulseStrengthSlider.IsEnabled = picoFeatures;
+    }
+
+    private void PushSavedProfileToDirect()
+    {
+        _direct.SetSpeakerVolume(_settings.SpeakerVolumePct);
+        _direct.SetSpeakerGain(_settings.SpeakerGain);
+        _direct.SetMicLed(_settings.MicLedMode);
+        if (_settings.LedOverride) _direct.SetLed(_settings.LedR, _settings.LedG, _settings.LedB);
+        else _direct.SetLedAuto();
+        _direct.SetTrigger("l", _settings.LeftTriggerKind, _settings.LeftStart, _settings.LeftEnd, _settings.LeftForce, _settings.LeftFreq);
+        _direct.SetTrigger("r", _settings.RightTriggerKind, _settings.RightStart, _settings.RightEnd, _settings.RightForce, _settings.RightFreq);
+    }
+
+    private void OnDirectConnectionChanged(bool connected, string? deviceOrReason)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_pico.IsConnected) return;
+
+            if (connected)
+            {
+                string modeLabel = _direct.IsBluetooth ? "PC Bluetooth" : "USB Wired";
+                SetTransportCapabilities(directActive: true);
+                SetConnectButton(isConnectedController: true, connectedToPico: true);
+                ConnectBtn.Content = "Disconnect Direct";
+                StatusDot.Fill = DotGreen;
+                StatusText.Text = $"Direct ({modeLabel})";
+                SubStatusText.Text = deviceOrReason ?? modeLabel;
+                PortBadgeTxt.Text = modeLabel;
+                HeroModePill.Text = modeLabel;
+                TesterLayoutBadge.Text = $"Direct • {modeLabel}";
+                UsbModeStatus.Text = $"Direct {modeLabel} mode (Xbox 360 spoof & hardware stick DSP require Pico 2 W bridge).";
+                PollRateBadgeTxt.Text = _direct.IsBluetooth ? "PC BT HID" : "USB Wired";
+                FlashSyncBadgeTxt.Text = "Direct Mode (no Pico flash needed)";
+                PushSavedProfileToDirect();
+            }
+            else
+            {
+                _mouse.ReleaseAllButtons(_platform);
+                SetTransportCapabilities(directActive: false);
+                SetConnectButton(isConnectedController: false, connectedToPico: false);
+                StatusDot.Fill = DotGray;
+                StatusText.Text = "Disconnected";
+                SubStatusText.Text = string.IsNullOrEmpty(deviceOrReason)
+                    ? "Plug Pico 2 W, controller USB Wired, or connect via PC Bluetooth..."
+                    : deviceOrReason;
+                PortBadgeTxt.Text = "USB: Offline";
+                BatteryBadgeTxt.Text = "Bat: --";
+                BatteryBadgeTxt.Foreground = Brush.Parse("#94A3B8");
+                HeroModePill.Text = "Mode: DualSense";
+                TesterLayoutBadge.Text = "Layout: DualSense";
+                DashBridgeInfo.Text = "Bridge: Disconnected";
+                DashBatteryInfo.Text = "Battery: --";
+                DashReportMode.Text = "Input Mode: --";
+                TesterRateTxt.Text = "Link Rate: --";
+                if (_trayIcon != null) _trayIcon.ToolTipText = "SensaDS5Control — Offline";
+                ResetTelemetryMeters();
+                DashControllerDiagram.ResetDisconnected();
+                TesterControllerDiagram.ResetDisconnected();
+            }
+        });
+    }
+
     private void OnPicoConnectionChanged(bool connected, string? portOrError)
     {
         Dispatcher.UIThread.Post(() =>
         {
             if (connected)
             {
+                SetTransportCapabilities(directActive: false);
                 _wasBtControllerReady = false;
                 SetConnectButton(isConnectedController: false, connectedToPico: true);
                 StatusDot.Fill = DotAmber;
@@ -646,15 +755,16 @@ public partial class MainWindow : Window
                 FlashSyncBadgeTxt.Text = "Pico Flash: Syncing...";
                 PairingLiveStateTxt.Text = "Waiting for controller...";
             }
-            else
+            else if (!_direct.IsConnected)
             {
+                SetTransportCapabilities(directActive: false);
                 _mouse.ReleaseAllButtons(_platform);
                 _wasBtControllerReady = false;
                 _picoFwVersion = "";
                 SetConnectButton(isConnectedController: false, connectedToPico: false);
                 StatusDot.Fill = DotGray;
                 StatusText.Text = _switchingUsbMode ? "Rebooting Pico USB..." : "Disconnected";
-                SubStatusText.Text = string.IsNullOrEmpty(portOrError) ? "Waiting for Pico USB..." : portOrError;
+                SubStatusText.Text = string.IsNullOrEmpty(portOrError) ? "Waiting for Pico, USB Wired, or PC Bluetooth..." : portOrError;
                 PortBadgeTxt.Text = "USB: Offline";
                 BatteryBadgeTxt.Text = "Bat: --";
                 BatteryBadgeTxt.Foreground = Brush.Parse("#94A3B8");
@@ -831,16 +941,19 @@ public partial class MainWindow : Window
         Dispatcher.UIThread.Post(() =>
         {
             Interlocked.Exchange(ref _uiTelemetryPending, 0);
-            if (!_pico.IsConnected) return;
+            bool viaPico = _pico.IsConnected;
+            bool viaDirect = !viaPico && _direct.IsConnected;
+            if (!viaPico && !viaDirect) return;
 
             bool btNow = s.BtControllerReady && DateTime.UtcNow >= _ignoreBtReadyUntilUtc;
             if (!s.BtControllerReady) _ignoreBtReadyUntilUtc = DateTime.MinValue;
             _wasBtControllerReady = btNow;
 
-            if (_lastUsbMode != s.UsbMode)
+            if (viaPico && _lastUsbMode != s.UsbMode)
                 UpdateUsbIdentityIndicators(s.UsbMode);
 
-            SetConnectButton(isConnectedController: btNow, connectedToPico: true);
+            if (viaPico)
+                SetConnectButton(isConnectedController: btNow, connectedToPico: true);
 
             if (micPressedEdge)
             {
@@ -848,16 +961,55 @@ public partial class MainWindow : Window
                 _platform.SetSystemMicMuted(nextMute);
                 _settings.MicLedMode = (byte)(nextMute ? 1 : 0);
                 _settings.Save();
-                _pico.SetMicLed(_settings.MicLedMode);
+                if (viaPico) _pico.SetMicLed(_settings.MicLedMode);
+                else _direct.SetMicLed(_settings.MicLedMode);
                 UpdateMicButtonText();
+            }
+
+            string chgTag = s.ChargingState != 0 ? " ⚡" : "";
+            bool lowBat = btNow && s.FullMode0x31 && s.ChargingState == 0 && s.BatteryPct <= 10;
+
+            if (viaDirect)
+            {
+                string modeLabel = _direct.IsBluetooth ? "PC Bluetooth" : "USB Wired";
+                StatusDot.Fill = DotGreen;
+                StatusText.Text = $"Direct ({modeLabel})";
+                PortBadgeTxt.Text = modeLabel;
+                BatteryBadgeTxt.Text = s.FullMode0x31 ? (lowBat ? $"Bat: {s.BatteryPct}% LOW!" : $"Bat: {s.BatteryPct}%{chgTag}") : "Short 0x01";
+                BatteryBadgeTxt.Foreground = lowBat ? Brush.Parse("#F87171") : Brush.Parse("#CBD5E1");
+                if (_trayIcon != null)
+                {
+                    _trayIcon.ToolTipText = s.FullMode0x31
+                        ? $"SensaDS5Control — Direct {modeLabel} • Bat {s.BatteryPct}%{(lowBat ? " (LOW!)" : chgTag)}"
+                        : $"SensaDS5Control — Direct {modeLabel} • Short Mode";
+                }
+                DashBridgeInfo.Text = $"Link: Direct {modeLabel} ({s.BtRxHz} Hz)";
+                DashBatteryInfo.Text = s.FullMode0x31
+                    ? $"Battery: {s.BatteryPct}%{chgTag} (charging={s.ChargingState})"
+                    : "Battery: (waiting for 0x31 full mode)";
+                DashReportMode.Text = s.FullMode0x31
+                    ? "Input Mode: Direct Full HID (Gyro + Touchpad active)"
+                    : "Input Mode: Direct Short 0x01 (Unlocking 0x31...)";
+                SubStatusText.Text = $"{_direct.ActiveDeviceName ?? modeLabel} | {s.BtRxHz} Hz";
+                double hlD = Math.Clamp(s.PeakHapticL, 0, 100);
+                double hrD = Math.Clamp(s.PeakHapticR, 0, 100);
+                DashHapticLBar.Value = hlD;
+                DashHapticRBar.Value = hrD;
+                HapticLBar.Value = hlD;
+                HapticRBar.Value = hrD;
+                DashControllerDiagram.UpdateTelemetry(s, _settings.LedR, _settings.LedG, _settings.LedB, _settings.LedOverride);
+                if (_activeNavIndex == 3)
+                {
+                    UpdateTesterPage(s);
+                    TesterRateTxt.Text = $"Link Rate: Direct {modeLabel} {s.BtRxHz} Hz";
+                }
+                return;
             }
 
             string usbShort = s.UsbMode == 1 ? "Xbox 360" : "DualSense";
             StatusDot.Fill = btNow ? DotGreen : DotAmber;
             StatusText.Text = btNow ? $"Sensa Active ({usbShort})" : "Pico Ready — Turn on Sensa";
             PortBadgeTxt.Text = $"{_pico.ActivePortName ?? "USB"} • {usbShort}";
-            string chgTag = s.ChargingState != 0 ? " ⚡" : "";
-            bool lowBat = btNow && s.FullMode0x31 && s.ChargingState == 0 && s.BatteryPct <= 10;
             BatteryBadgeTxt.Text = btNow ? (s.FullMode0x31 ? (lowBat ? $"Bat: {s.BatteryPct}% LOW!" : $"Bat: {s.BatteryPct}%{chgTag}") : "Short 0x01") : "BT Idle";
             BatteryBadgeTxt.Foreground = lowBat ? Brush.Parse("#F87171") : Brush.Parse("#CBD5E1");
             if (_trayIcon != null)
@@ -1086,6 +1238,7 @@ public partial class MainWindow : Window
         _settings.MicLedMode = (byte)(muted ? 1 : 0);
         _settings.Save();
         _pico.SetMicLed(_settings.MicLedMode);
+        _direct.SetMicLed(_settings.MicLedMode);
         UpdateMicButtonText();
     }
 
@@ -1113,7 +1266,8 @@ public partial class MainWindow : Window
         _settings.MicLedMode = mode;
         _settings.Save();
         _pico.SetMicLed(mode);
-        FlashSyncBadgeTxt.Text = "Pico Flash: Auto-Saved";
+        _direct.SetMicLed(mode);
+        FlashSyncBadgeTxt.Text = _direct.IsConnected ? "Direct Mode: Applied" : "Pico Flash: Auto-Saved";
     }
 
     private void OnHapticGainChanged(object? sender, RangeBaseValueChangedEventArgs e)
@@ -1135,7 +1289,8 @@ public partial class MainWindow : Window
         _settings.SpeakerVolumePct = val;
         _settings.Save();
         _pico.SetSpeakerVolume(val);
-        FlashSyncBadgeTxt.Text = "Pico Flash: Auto-Saved";
+        _direct.SetSpeakerVolume(val);
+        FlashSyncBadgeTxt.Text = _direct.IsConnected ? "Direct Mode: Applied" : "Pico Flash: Auto-Saved";
     }
 
     private void OnSpeakerGainChanged(object? sender, RangeBaseValueChangedEventArgs e)
@@ -1146,10 +1301,19 @@ public partial class MainWindow : Window
         _settings.SpeakerGain = val;
         _settings.Save();
         _pico.SetSpeakerGain(val);
-        FlashSyncBadgeTxt.Text = "Pico Flash: Auto-Saved";
+        _direct.SetSpeakerGain(val);
+        FlashSyncBadgeTxt.Text = _direct.IsConnected ? "Direct Mode: Applied" : "Pico Flash: Auto-Saved";
     }
 
-    private void OnTestSpeakerClick(object? s, RoutedEventArgs e) => _pico.TriggerTestSpeaker(900);
+    private void OnTestSpeakerClick(object? s, RoutedEventArgs e)
+    {
+        if (_pico.IsConnected) _pico.TriggerTestSpeaker(900);
+        else if (_direct.IsConnected)
+        {
+            SubStatusText.Text = "Direct mode: test audio output via Windows Sound Settings -> Controller Speaker.";
+            _platform.OpenSoundSettings();
+        }
+    }
 
     private void OnJumpInputClick(object? sender, RoutedEventArgs e) => SelectNavPage(1);
     private void OnJumpProfilesClick(object? sender, RoutedEventArgs e) => SelectNavPage(2);
@@ -1263,6 +1427,11 @@ public partial class MainWindow : Window
             PushSavedProfileToPico();
             _pico.SaveConfigToFlash();
             FlashSyncBadgeTxt.Text = $"Pico Flash: Active Profile '{profile.Name}'";
+        }
+        else if (_direct.IsConnected)
+        {
+            PushSavedProfileToDirect();
+            FlashSyncBadgeTxt.Text = $"Direct Mode: Active Profile '{profile.Name}'";
         }
     }
 
@@ -1434,11 +1603,31 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnTestCrispTapClick(object? s, RoutedEventArgs e) => _pico.TriggerTestWave("36", 125, 160, 300);
-    private void OnTestHapticBuzzClick(object? s, RoutedEventArgs e) => _pico.TriggerTestWave("36", 120, 120, 900);
-    private void OnTestDeepThumpClick(object? s, RoutedEventArgs e) => _pico.TriggerTestWave("36", 125, 55, 700);
-    private void OnTestRumbleLeftClick(object? s, RoutedEventArgs e) => _pico.TriggerTestPulse(0, 180, 400);
-    private void OnTestRumbleRightClick(object? s, RoutedEventArgs e) => _pico.TriggerTestPulse(180, 0, 400);
+    private void OnTestCrispTapClick(object? s, RoutedEventArgs e)
+    {
+        if (_pico.IsConnected) _pico.TriggerTestWave("36", 125, 160, 300);
+        else _direct.TriggerTestPulse(180, 180, 220);
+    }
+    private void OnTestHapticBuzzClick(object? s, RoutedEventArgs e)
+    {
+        if (_pico.IsConnected) _pico.TriggerTestWave("36", 120, 120, 900);
+        else _direct.TriggerTestPulse(140, 140, 650);
+    }
+    private void OnTestDeepThumpClick(object? s, RoutedEventArgs e)
+    {
+        if (_pico.IsConnected) _pico.TriggerTestWave("36", 125, 55, 700);
+        else _direct.TriggerTestPulse(220, 220, 500);
+    }
+    private void OnTestRumbleLeftClick(object? s, RoutedEventArgs e)
+    {
+        if (_pico.IsConnected) _pico.TriggerTestPulse(0, 180, 400);
+        else _direct.TriggerTestPulse(0, 180, 400);
+    }
+    private void OnTestRumbleRightClick(object? s, RoutedEventArgs e)
+    {
+        if (_pico.IsConnected) _pico.TriggerTestPulse(180, 0, 400);
+        else _direct.TriggerTestPulse(180, 0, 400);
+    }
 
     private void OnImpulseModeChanged(object? sender, SelectionChangedEventArgs e) => ApplyImpulseSettings();
     private void OnImpulseStrengthChanged(object? sender, RangeBaseValueChangedEventArgs e) => ApplyImpulseSettings();
@@ -1459,7 +1648,8 @@ public partial class MainWindow : Window
     private void OnTestImpulseTriggersClick(object? s, RoutedEventArgs e)
     {
         int pct = Math.Clamp(_settings.ImpulseTriggerStrengthPct, 25, 100);
-        _pico.TriggerImpulseTest(pct, 650);
+        if (_pico.IsConnected) _pico.TriggerImpulseTest(pct, 650);
+        else _direct.TriggerImpulseTest(pct, 650);
     }
 
     private void OnTriggerSliderChanged(object? sender, RangeBaseValueChangedEventArgs e)
@@ -1490,7 +1680,8 @@ public partial class MainWindow : Window
         _settings.LeftFreq = (byte)LFreqSlider.Value;
         _settings.Save();
         _pico.SetTrigger("l", _settings.LeftTriggerKind, _settings.LeftStart, _settings.LeftEnd, _settings.LeftForce, _settings.LeftFreq);
-        FlashSyncBadgeTxt.Text = "Pico Flash: Auto-Saved";
+        _direct.SetTrigger("l", _settings.LeftTriggerKind, _settings.LeftStart, _settings.LeftEnd, _settings.LeftForce, _settings.LeftFreq);
+        FlashSyncBadgeTxt.Text = _direct.IsConnected ? "Direct Mode: Applied" : "Pico Flash: Auto-Saved";
     }
 
     private void OnAutoLeftTriggerClick(object? s, RoutedEventArgs e)
@@ -1508,7 +1699,8 @@ public partial class MainWindow : Window
         _settings.RightFreq = (byte)RFreqSlider.Value;
         _settings.Save();
         _pico.SetTrigger("r", _settings.RightTriggerKind, _settings.RightStart, _settings.RightEnd, _settings.RightForce, _settings.RightFreq);
-        FlashSyncBadgeTxt.Text = "Pico Flash: Auto-Saved";
+        _direct.SetTrigger("r", _settings.RightTriggerKind, _settings.RightStart, _settings.RightEnd, _settings.RightForce, _settings.RightFreq);
+        FlashSyncBadgeTxt.Text = _direct.IsConnected ? "Direct Mode: Applied" : "Pico Flash: Auto-Saved";
     }
 
     private void OnAutoRightTriggerClick(object? s, RoutedEventArgs e)
@@ -1538,11 +1730,19 @@ public partial class MainWindow : Window
         _settings.LedR = r; _settings.LedG = g; _settings.LedB = b;
         _settings.Save();
         _pico.SetLed(r, g, b);
-        FlashSyncBadgeTxt.Text = "Pico Flash: Auto-Saved";
+        _direct.SetLed(r, g, b);
+        FlashSyncBadgeTxt.Text = _direct.IsConnected ? "Direct Mode: Applied" : "Pico Flash: Auto-Saved";
     }
 
     private void OnApplyLedClick(object? s, RoutedEventArgs e) => ApplyLed((byte)LedRSlider.Value, (byte)LedGSlider.Value, (byte)LedBSlider.Value);
-    private void OnAutoLedClick(object? s, RoutedEventArgs e) { _settings.LedOverride = false; _settings.Save(); _pico.SetLedAuto(); FlashSyncBadgeTxt.Text = "Pico Flash: Auto-Saved"; }
+    private void OnAutoLedClick(object? s, RoutedEventArgs e)
+    {
+        _settings.LedOverride = false;
+        _settings.Save();
+        _pico.SetLedAuto();
+        _direct.SetLedAuto();
+        FlashSyncBadgeTxt.Text = _direct.IsConnected ? "Direct Mode: Applied" : "Pico Flash: Auto-Saved";
+    }
     private void OnPresetPsBlueClick(object? s, RoutedEventArgs e) => ApplyLed(0, 67, 220);
     private void OnPresetCyanClick(object? s, RoutedEventArgs e) => ApplyLed(0, 180, 255);
     private void OnPresetRedClick(object? s, RoutedEventArgs e) => ApplyLed(255, 20, 20);
@@ -1690,6 +1890,7 @@ public partial class MainWindow : Window
         _logFlushTimer.Stop();
         _profileTimer.Stop();
         _mouse.ReleaseAllButtons(_platform);
+        _direct.Dispose();
         _pico.Dispose();
         base.OnClosed(e);
     }

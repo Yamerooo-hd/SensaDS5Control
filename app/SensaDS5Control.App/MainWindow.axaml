@@ -336,7 +336,7 @@
         <StackPanel Spacing="14">
           <StackPanel Spacing="2">
             <TextBlock Classes="title" Text="Profiles &amp; System Preferences" />
-            <TextBlock Classes="dim" Text="Save game-specific tuning presets with automatic `.exe` switching, power timeout, and Windows startup behavior." />
+            <TextBlock Classes="dim" Text="Save game-specific tuning presets with automatic .exe switching, power timeout, and Windows startup behavior." />
           </StackPanel>
 
           <!-- Card 1: Game Profiles -->
