@@ -1,8 +1,8 @@
 # SensaDS5Control
 
-Dual-mode **Raspberry Pi Pico 2 W** wireless bridge firmware (`SensaBridge`) and **Windows / Avalonia Desktop Suite** engineered for the **Cosmic Byte Sensa (`PS5_JG11`)** and compatible DualSense controllers (`054C:0CE6`).
+Dual-mode USB (**DualSense `054C:0CE6`** and **Xbox 360 XInput `1209:DB05`**) **Raspberry Pi Pico 2 W** wireless bridge firmware (`SensaBridge`) and **Windows / Avalonia Desktop Suite** engineered for the **Cosmic Byte Sensa (`PS5_JG11`)** controller.
 
-Use your controller through a standalone **Pico 2 W Bridge** (**DualSense `054C:0CE6`** or **Xbox 360 XInput `1209:DB05`**), **Direct USB Wired**, or **Direct PC Bluetooth** — all from one unified app.
+> **Looking for dongle-free USB Wired / PC Bluetooth control (without a Pico 2 W)?** See the dedicated companion repository: **[Yamerooo-hd/SensaDS5Direct](https://github.com/Yamerooo-hd/SensaDS5Direct)**.
 
 ---
 
@@ -16,21 +16,6 @@ Grab the latest Windows build or standalone firmware from **[GitHub Releases](ht
 - **`SensaBridge.uf2` & `flash_nuke.uf2`** — Standalone Raspberry Pi Pico 2 W (`RP2350`) firmware & flash reset images (also embedded offline inside `SensaDS5Control.exe`).
 
 Releases are published automatically from the `release` branch in incremental versions (`v1.0` → `v1.1` → … → `v1.9` → `v2.0`).
-
----
-
-## Connection Modes
-
-Switch modes anytime from the sidebar dropdown (plus the **BT** button to jump directly to Windows Bluetooth Settings):
-
-| Mode | How It Connects | Best For |
-| :--- | :--- | :--- |
-| **`Auto (All Links)`** | Automatically uses **Pico 2 W** on USB serial if plugged in; otherwise connects directly via **USB Wired** or **PC Bluetooth** (`054C:0CE6`). | Everyday plug-and-play across wired, PC BT, and Pico setups |
-| **`Pico 2 W Bridge Only`** | Connects exclusively to the `SensaBridge` Pico 2 W dongle over USB CDC serial. | Dedicated dongle play with `0x36` audio-haptics & Xbox 360 mode |
-| **`Direct: USB Wired`** | Connects straight to the controller over USB-C without a Pico 2 W. | Lowest-latency wired play, direct triggers/LEDs/rumble/tester |
-| **`Direct: PC Bluetooth`** | Connects over your PC's built-in Bluetooth (`BTHENUM` `054C:0CE6` HID, auto-unlocking full `0x31` mode). | Dongle-free wireless PC play with live telemetry, LEDs & triggers |
-
-> **Direct Modes vs. Pico 2 W Bridge:** USB Wired and PC Bluetooth direct modes support live controller visualization & circularity testing, battery telemetry, RGB Lightbar & Mic LED control, adaptive trigger presets, rumble test pulses, Touchpad/Gyro Mouse, and per-game profiles. Hardware **Xbox 360 XInput (`1209:DB05`) emulation**, **standalone flash persistence**, and **hardware USB `0x36` audio-haptic DSP** run on the Pico 2 W Bridge.
 
 ---
 

@@ -45,11 +45,6 @@
                   <TextBlock x:Name="BatteryBadgeTxt" Text="Bat: --" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
                 </Border>
               </WrapPanel>
-              <Grid ColumnDefinitions="*,Auto">
-                <ComboBox x:Name="ConnectionModeCombo" HorizontalAlignment="Stretch" SelectionChanged="OnConnectionModeChanged" />
-                <Button Grid.Column="1" Content="BT" ToolTip.Tip="Open Windows Bluetooth Settings"
-                        Click="OnOpenBluetoothSettingsClick" Margin="5,0,0,0" Padding="9,6" />
-              </Grid>
               <Button x:Name="ConnectBtn" Content="Connect" Click="OnConnectClick"
                       HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Classes="accent" />
             </StackPanel>
