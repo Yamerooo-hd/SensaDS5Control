@@ -84,6 +84,11 @@ bool prev_imp_l_active = false;
 bool prev_imp_r_active = false;
 uint8_t last_imp_sent_l = 0;
 uint8_t last_imp_sent_r = 0;
+uint8_t imp_hold_l = 0;
+uint8_t imp_hold_r = 0;
+uint32_t imp_hold_until_l_us = 0;
+uint32_t imp_hold_until_r_us = 0;
+uint32_t deferred_0x31_settle_us = 0;
 uint32_t last_dynamic_check_us = 0;
 
 bool audio_block_pending = false;
@@ -385,28 +390,31 @@ void compute_dynamic_impulse_pct(uint8_t &out_l_pct, uint8_t &out_r_pct) {
         return;
     }
 
-    uint8_t gr = g_host_output.payload[2];
-    uint8_t gl = g_host_output.payload[3];
-    if ((gr | gl) == 0) {
+    uint8_t cur_r = g_host_output.payload[2];
+    uint8_t cur_l = g_host_output.payload[3];
+    uint8_t drive_l = (static_cast<int32_t>(now_us - imp_hold_until_l_us) < 0) ? std::max(cur_l, imp_hold_l) : cur_l;
+    uint8_t drive_r = (static_cast<int32_t>(now_us - imp_hold_until_r_us) < 0) ? std::max(cur_r, imp_hold_r) : cur_r;
+    if ((drive_l | drive_r) == 0) {
         out_l_pct = 0;
         out_r_pct = 0;
         return;
     }
 
-    // Blend XInput L (low-freq) & R (high-freq) motors so games using only 1 motor still pulse both triggers naturally
-    uint8_t raw_l = std::max<uint8_t>(gl, static_cast<uint8_t>((gr * 3u) / 4u));
-    uint8_t raw_r = std::max<uint8_t>(gr, static_cast<uint8_t>((gl * 3u) / 4u));
+    // Reduced cross-bleed (1/3) so left heavy vs right light impulses stay localized
+    uint8_t raw_l = std::max<uint8_t>(drive_l, static_cast<uint8_t>(drive_r / 3u));
+    uint8_t raw_r = std::max<uint8_t>(drive_r, static_cast<uint8_t>(drive_l / 3u));
 
     auto scale_side = [](uint8_t raw, uint8_t pull_depth) -> uint8_t {
-        if (raw < 10) return 0;
-        uint32_t pct = (static_cast<uint32_t>(raw) * 100u + 127u) / 255u;
+        if (raw < 36) return 0;
+        // Only kick adaptive triggers on distinct hits/recoil (>=14% rumble) instead of subtle ambient feedback
+        uint32_t pct = 16u + ((static_cast<uint32_t>(raw - 36u) * 84u + 109u) / 219u);
         pct = (pct * g_dsp_config.impulse_strength_pct + 50u) / 100u;
         if (g_dsp_config.impulse_mode == ImpulseTriggerMode::WhenPulled) {
-            if (pull_depth < 20) return 0;
-            uint32_t pull_scale = 35u + ((static_cast<uint32_t>(pull_depth - 20u) * 65u) / 235u);
+            if (pull_depth < 40) return 0;
+            uint32_t pull_scale = 45u + ((static_cast<uint32_t>(pull_depth - 40u) * 55u) / 215u);
             pct = (pct * pull_scale + 50u) / 100u;
         }
-        return static_cast<uint8_t>(std::clamp<uint32_t>(pct, 12u, 100u));
+        return static_cast<uint8_t>(std::clamp<uint32_t>(pct, 14u, 100u));
     };
 
     out_l_pct = scale_side(raw_l, last_bt_body[4]);
@@ -656,6 +664,11 @@ void reset_session_state() {
     prev_imp_r_active = false;
     last_imp_sent_l = 0;
     last_imp_sent_r = 0;
+    imp_hold_l = 0;
+    imp_hold_r = 0;
+    imp_hold_until_l_us = 0;
+    imp_hold_until_r_us = 0;
+    deferred_0x31_settle_us = 0;
     outbound_connecting = false;
     pairing_target_found = false;
     sdp_stage = SdpStage::Idle;
@@ -917,7 +930,7 @@ void l2cap_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet
                 deferred_state_flush = false;
                 uint8_t pkt548[548]{};
                 bool test_rumble_now = dsp_has_active_test_rumble();
-                bool synth = (g_haptic_mode == HapticMode::Mode31Synth) || test_rumble_now;
+                bool synth = (g_haptic_mode == HapticMode::Mode31Synth) && !test_rumble_now && (g_usb_mode != UsbMode::Xbox360);
                 bool haptics_mode_0x31 = !rx_0x31_seen ||
                                          (g_haptic_mode == HapticMode::Mode31Hybrid32) ||
                                          ((g_haptic_mode == HapticMode::Mode36Haptics || g_haptic_mode == HapticMode::Mode39Probe) &&
@@ -1373,11 +1386,27 @@ bool bt_start_sdp_discovery() {
 }
 
 void bt_notify_host_output() {
+    if (g_host_output.valid) {
+        uint32_t now_imp = time_us_32();
+        uint8_t gr = g_host_output.payload[2];
+        uint8_t gl = g_host_output.payload[3];
+        if (gl >= 36) {
+            imp_hold_l = (static_cast<int32_t>(now_imp - imp_hold_until_l_us) < 0) ? std::max(imp_hold_l, gl) : gl;
+            imp_hold_until_l_us = now_imp + 40000u;
+        }
+        if (gr >= 36) {
+            imp_hold_r = (static_cast<int32_t>(now_imp - imp_hold_until_r_us) < 0) ? std::max(imp_hold_r, gr) : gr;
+            imp_hold_until_r_us = now_imp + 40000u;
+        }
+    }
     if (!hid_intr_ready) return;
-    // While 0x36/0x39 audio-haptics is actively streaming, its 0x90 subpacket already carries
-    // triggers/LEDs every 10.67 ms — flooding 0x31 at 450 Hz resets/kills the 0x36 haptic stream!
-    if ((g_haptic_mode == HapticMode::Mode36Haptics || g_haptic_mode == HapticMode::Mode39Probe) &&
-        dsp_is_haptics_active() && !dsp_has_active_test_rumble()) {
+    // While 0x36/0x39 audio-haptics or 0x36 stereo VCA rumble is actively streaming, its 0x90 subpacket
+    // already carries triggers/LEDs every 10.67 ms — flooding 0x31 resets/kills the 0x36 stream!
+    if (dsp_is_haptics_active() &&
+        (g_usb_mode == UsbMode::Xbox360 ||
+         dsp_has_active_test_rumble() ||
+         g_haptic_mode == HapticMode::Mode36Haptics ||
+         g_haptic_mode == HapticMode::Mode39Probe)) {
         return;
     }
     // Cap 0x31 rate so L2CAP never floods, but defer instead of dropping stop/state packets!
@@ -1663,12 +1692,19 @@ void bt_poll() {
     // Re-sample clock after synchronous L2CAP callbacks inside bt_submit_audio_block to prevent uint32 underflow
     now_us = time_us_32();
 
-    // Flush one clean 0x31 state packet when 0x36/0x39 audio-haptics ends so LEDs/triggers/classic rumble never stay stale
+    // Give DualSense BT firmware 15 ms after the final silence 0x36 frame to exit audio-haptics mode cleanly
     bool haptics_now = dsp_is_haptics_active() || dsp_is_speaker_active();
-    if (was_haptics_active && !haptics_now) {
-        bt_request_state_update();
+    if (haptics_now) {
+        deferred_0x31_settle_us = 0;
+    } else if (was_haptics_active) {
+        deferred_0x31_settle_us = now_us + 15000u;
     }
     was_haptics_active = haptics_now;
+
+    if (deferred_0x31_settle_us != 0 && static_cast<int32_t>(now_us - deferred_0x31_settle_us) >= 0) {
+        deferred_0x31_settle_us = 0;
+        bt_request_state_update();
+    }
 
     // Bounded initial 0x31 SetHapticsMode unlock retries (every 1s, max 4 times) when idle
     if (!rx_0x31_seen && unlock_boot_retries_left > 0 && !dsp_is_haptics_active() &&
@@ -1702,15 +1738,15 @@ void bt_poll() {
         bool imp_edge = (imp_l == 0) != (last_imp_sent_l == 0) || (imp_r == 0) != (last_imp_sent_r == 0);
         bool imp_changed = imp_edge || (dl < -7 || dl > 7) || (dr < -7 || dr > 7);
 
-        if (dsp_has_active_test_rumble() || impulse_test_active || imp_changed) {
+        if (!haptics_now && (impulse_test_active || imp_changed)) {
             state_send_pending = true;
             request_intr_tx();
         }
     }
 
-    // Periodic 0x31 update at ~100 Hz while rumble active, plus 1 Hz idle keepalive across all modes
+    // Periodic 0x31 update at ~100 Hz while rumble active (non-0x36 paths), plus 1 Hz idle keepalive across all modes
     uint32_t interval_us = (g_haptic_mode == HapticMode::Mode31Synth) ? 10000u : 50000u;
-    if (static_cast<int32_t>(now_us - last_state_send_us) >= static_cast<int32_t>(interval_us)) {
+    if (!haptics_now && static_cast<int32_t>(now_us - last_state_send_us) >= static_cast<int32_t>(interval_us)) {
         if (g_haptic_mode == HapticMode::Mode31Synth || g_haptic_mode == HapticMode::Mode31Hybrid32) {
             uint8_t sr = 0, sl = 0;
             dsp_get_synth_motors(sr, sl);
@@ -1721,7 +1757,7 @@ void bt_poll() {
                 state_send_pending = true;
                 request_intr_tx();
             }
-        } else if (!haptics_now && static_cast<uint32_t>(now_us - last_state_send_us) >= 1000000u) {
+        } else if (static_cast<uint32_t>(now_us - last_state_send_us) >= 1000000u) {
             state_send_pending = true;
             request_intr_tx();
         }

@@ -83,6 +83,28 @@ uint8_t test_pulse_r = 0;
 uint8_t test_pulse_l = 0;
 uint32_t test_pulse_until_us = 0;
 
+// 0x36 stereo VCA synthesis for Xbox 360 rumble & manual classic rumble tests
+// (Left = 58 Hz deep bass, Right = 155 Hz crisp tactile, perceptual scaling)
+bool was_rumble_0x36 = false;
+uint32_t last_rumble_0x36_us = 0;
+float rumble_phase_l = 0.0f;
+float rumble_phase_r = 0.0f;
+
+inline void active_0x36_rumble_motors(uint32_t now_us, uint8_t &eff_r, uint8_t &eff_l) {
+    if (test_pulse_active && static_cast<int32_t>(now_us - test_pulse_until_us) < 0) {
+        eff_r = test_pulse_r;
+        eff_l = test_pulse_l;
+        return;
+    }
+    if (g_usb_mode == UsbMode::Xbox360 && g_host_output.valid) {
+        eff_r = g_host_output.payload[2];
+        eff_l = g_host_output.payload[3];
+        return;
+    }
+    eff_r = 0;
+    eff_l = 0;
+}
+
 bool test_wave_active = false;
 HapticMode test_wave_proto = HapticMode::Mode32SAxense;
 uint8_t test_wave_amp = 100;
@@ -343,7 +365,9 @@ void dsp_trigger_test_rumble(uint8_t right, uint8_t left, uint32_t duration_ms) 
     test_pulse_l = left;
     test_pulse_until_us = time_us_32() + duration_ms * 1000u;
     test_pulse_active = (right | left) != 0;
-    bt_request_state_update();
+    if (!test_pulse_active) {
+        bt_request_state_update();
+    }
 }
 
 void dsp_trigger_test_wave(HapticMode proto, uint8_t amp, uint16_t freq_hz, uint32_t duration_ms) {
@@ -390,6 +414,9 @@ void dsp_get_synth_motors(uint8_t &right_out, uint8_t &left_out) {
 
 bool dsp_is_haptics_active() {
     if (test_wave_active) return true;
+    uint8_t eff_r = 0, eff_l = 0;
+    active_0x36_rumble_motors(time_us_32(), eff_r, eff_l);
+    if ((eff_r | eff_l) != 0) return true;
     if (!g_telemetry.usb_speaker_streaming || last_haptic_sound_us == 0) return false;
     return static_cast<uint32_t>(time_us_32() - last_haptic_sound_us) <= 300000u;
 }
@@ -498,16 +525,16 @@ void dsp_poll() {
         cur_peak_haptic_r = static_cast<uint16_t>((cur_peak_haptic_r * 7u) / 10u);
     }
 
-    // Stop expired manual 0x31 classic rumble test cleanly
+    // Stop expired manual classic rumble test cleanly (bt_poll handles silence 0x36 + 15 ms settle to 0x31)
     if (test_pulse_active && static_cast<int32_t>(now_us - test_pulse_until_us) >= 0) {
         test_pulse_active = false;
         test_pulse_r = 0;
         test_pulse_l = 0;
-        bt_request_state_update();
     }
 
     // Generate synthetic pure 0x32 / 0x36 / 0x39 sine block every 10.67 ms when requested
     if (test_wave_active) {
+        was_rumble_0x36 = false;
         if (static_cast<int32_t>(now_us - test_wave_until_us) >= 0) {
             test_wave_active = false;
         } else if (last_wave_block_us == 0 || static_cast<uint32_t>(now_us - last_wave_block_us) >= 10667u) {
@@ -527,6 +554,7 @@ void dsp_poll() {
             ready_has_override = true;
         }
     } else if (test_spk_active) {
+        was_rumble_0x36 = false;
         if (static_cast<int32_t>(now_us - test_spk_until_us) >= 0) {
             test_spk_active = false;
             bt_request_state_update();
@@ -552,6 +580,55 @@ void dsp_poll() {
             std::memset(ready_block, 0, sizeof(ready_block));
             ready_opus_valid = encode_speaker_512_to_opus(test_spk_512, ready_opus_block);
             ready_block_valid = true;
+            ready_override_proto = HapticMode::Mode36Haptics;
+            ready_has_override = true;
+        }
+    } else {
+        // Route Xbox 360 rumble & manual classic rumble tests through 0x36 stereo VCA PCM
+        // so both grips scale smoothly instead of saturating legacy 0x31 CompatibleVibration.
+        uint8_t eff_r = 0, eff_l = 0;
+        active_0x36_rumble_motors(now_us, eff_r, eff_l);
+        if ((eff_r | eff_l) != 0) {
+            was_rumble_0x36 = true;
+            if (last_rumble_0x36_us == 0 || static_cast<uint32_t>(now_us - last_rumble_0x36_us) >= 10667u) {
+                last_rumble_0x36_us = now_us;
+                float amp_l = eff_l == 0 ? 0.0f : 8.0f + std::pow(static_cast<float>(eff_l) / 255.0f, 1.35f) * 116.0f;
+                float amp_r = eff_r == 0 ? 0.0f : 8.0f + std::pow(static_cast<float>(eff_r) / 255.0f, 1.35f) * 116.0f;
+                constexpr float kTwoPi = 6.2831853f;
+                constexpr float kIncL = kTwoPi * 58.0f / 3000.0f;   // Deep bass thump for Left motor
+                constexpr float kIncR = kTwoPi * 155.0f / 3000.0f;  // Crisp high-frequency tactile for Right motor
+
+                for (int i = 0; i < 32; ++i) {
+                    int8_t s_l = amp_l <= 0.0f ? 0 : clamp_i8(static_cast<int32_t>(std::lround(std::sin(rumble_phase_l) * amp_l)));
+                    int8_t s_r = amp_r <= 0.0f ? 0 : clamp_i8(static_cast<int32_t>(std::lround(std::sin(rumble_phase_r) * amp_r)));
+                    ready_block[i * 2] = s_l;
+                    ready_block[i * 2 + 1] = s_r;
+                    if (amp_l > 0.0f) {
+                        rumble_phase_l += kIncL;
+                        if (rumble_phase_l >= kTwoPi) rumble_phase_l -= kTwoPi;
+                    } else {
+                        rumble_phase_l = 0.0f;
+                    }
+                    if (amp_r > 0.0f) {
+                        rumble_phase_r += kIncR;
+                        if (rumble_phase_r >= kTwoPi) rumble_phase_r -= kTwoPi;
+                    } else {
+                        rumble_phase_r = 0.0f;
+                    }
+                }
+                ready_block_valid = true;
+                ready_opus_valid = false;
+                ready_override_proto = HapticMode::Mode36Haptics;
+                ready_has_override = true;
+            }
+        } else if (was_rumble_0x36) {
+            was_rumble_0x36 = false;
+            last_rumble_0x36_us = 0;
+            rumble_phase_l = 0.0f;
+            rumble_phase_r = 0.0f;
+            std::memset(ready_block, 0, sizeof(ready_block));
+            ready_block_valid = true;
+            ready_opus_valid = false;
             ready_override_proto = HapticMode::Mode36Haptics;
             ready_has_override = true;
         }
