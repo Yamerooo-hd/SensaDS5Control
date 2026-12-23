@@ -350,11 +350,11 @@ void apply_radial_deadzone(uint8_t &ax, uint8_t &ay, uint8_t dz_pct) {
 
     float t = std::min(1.0f, (mag - inner_rad) / (max_rad - inner_rad));
     if (curve == 1) {
-        // Precision: softer near center (pow ~1.45 without slow powf)
-        t = t * (0.65f + 0.35f * t * t);
+        // Precision: softer near center (0.45*t + 0.55*t^3 — matches SensaDS5Direct)
+        t = t * (0.45f + 0.55f * t * t);
     } else if (curve == 2) {
-        // Aggressive: faster ramp out of center
-        t = 1.0f - (1.0f - t) * (1.0f - t);
+        // Aggressive: faster ramp out of center (t^0.72 — matches SensaDS5Direct)
+        t = std::pow(t, 0.72f);
     }
 
     float anti_min = static_cast<float>(anti_pct) * 0.01f;

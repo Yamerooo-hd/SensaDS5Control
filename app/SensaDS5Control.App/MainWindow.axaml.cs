@@ -43,6 +43,8 @@ public partial class MainWindow : Window
     private DateTime _ignoreBtReadyUntilUtc = DateTime.MinValue;
     private int _activeNavIndex;
     private byte _lastUsbMode;
+    private ModeSwitchToastWindow? _toastOverlay;
+    private byte? _lastToastUsbMode;
     private string _picoFwVersion = "";
     private bool _hasBondedKey;
     private bool _justFlashedFw;
@@ -775,6 +777,16 @@ public partial class MainWindow : Window
 
         DashControllerDiagram.SetXboxMode(isXbox);
         TesterControllerDiagram.SetXboxMode(isXbox);
+
+        if (_lastToastUsbMode != null && _lastToastUsbMode.Value != usbMode)
+        {
+            _toastOverlay ??= new ModeSwitchToastWindow();
+            _toastOverlay.ShowToast(
+                isXbox ? "Xbox 360 Mode" : "DualSense Mode",
+                isXbox ? "Pico USB Identity: Xbox 360 XInput (1209:DB05)" : "Pico USB Identity: DualSense (054C:0CE6)",
+                isXbox);
+        }
+        _lastToastUsbMode = usbMode;
     }
 
     private void OnTelemetryReceived(TelemetrySample s)
@@ -884,6 +896,10 @@ public partial class MainWindow : Window
             HapticRBar.Value = hr;
 
             DashControllerDiagram.UpdateTelemetry(s, _settings.LedR, _settings.LedG, _settings.LedB, _settings.LedOverride);
+            if (_activeNavIndex == 4)
+            {
+                HapticDiagTxt.Text = $"Mode {s.Mode} • 0x36 tx={s.Tx0x36} • Peak L={s.PeakHapticL:0.0}% R={s.PeakHapticR:0.0}% • Impulse: Mode={s.ImpulseMode} Str={s.ImpulseStrengthPct}%";
+            }
             if (_activeNavIndex == 3)
                 UpdateTesterPage(s);
             }
@@ -1286,7 +1302,7 @@ public partial class MainWindow : Window
 
         string? proc = _platform.GetForegroundProcessName();
         if (string.IsNullOrWhiteSpace(proc) ||
-            string.Equals(proc, "SensaDS5Control", StringComparison.OrdinalIgnoreCase) ||
+            proc.StartsWith("SensaDS5", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(proc, _lastForegroundProc, StringComparison.OrdinalIgnoreCase))
             return;
 
@@ -1306,7 +1322,7 @@ public partial class MainWindow : Window
     {
         _circTesting = !_circTesting;
         BtnCircStart.Content = _circTesting ? "Stop Test" : "Start Test";
-        if (_circTesting && !CircLResultTxt.Text.Contains("/16", StringComparison.Ordinal))
+        if (_circTesting && CircLResultTxt.Text?.Contains("/16", StringComparison.Ordinal) != true)
             ResetCircularityBuffers();
     }
 
@@ -1628,6 +1644,7 @@ public partial class MainWindow : Window
         _fwActionCts?.Cancel();
         _hotplugTimer.Stop();
         _profileTimer.Stop();
+        _toastOverlay?.ForceClose();
         _mouse.ReleaseAllButtons(_platform);
         _pico.Dispose();
         base.OnClosed(e);

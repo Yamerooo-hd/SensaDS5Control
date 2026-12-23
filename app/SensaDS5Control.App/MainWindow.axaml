@@ -538,10 +538,12 @@
                 <Button Content="0x36 Crisp Tap (160Hz, 300ms)" Click="OnTestCrispTapClick" Margin="0,0,8,8" />
                 <Button Content="0x36 Haptic Buzz (120Hz, 900ms)" Click="OnTestHapticBuzzClick" Margin="0,0,8,8" />
                 <Button Content="0x36 Deep Thump (55Hz, 700ms)" Click="OnTestDeepThumpClick" Margin="0,0,8,8" />
-                <Button Content="0x31 Classic Rumble Left" Click="OnTestRumbleLeftClick" Margin="0,0,8,8" />
-                <Button Content="0x31 Classic Rumble Right" Click="OnTestRumbleRightClick" Margin="0,0,8,8" />
-                <Button Content="Impulse Triggers (L2 + R2)" Click="OnTestImpulseTriggersClick" Classes="accent" Margin="0,0,8,8" />
+                <Button Content="Rumble Left (58 Hz Bass)" Click="OnTestRumbleLeftClick" Margin="0,0,8,8" />
+                <Button Content="Rumble Right (155 Hz)" Click="OnTestRumbleRightClick" Margin="0,0,8,8" />
+                <Button Content="Impulse Triggers (0x26 L2 + R2)" Click="OnTestImpulseTriggersClick" Classes="accent" Margin="0,0,8,8" />
               </WrapPanel>
+              <TextBlock x:Name="HapticDiagTxt" Classes="dim" FontFamily="Consolas" FontSize="11.5"
+                         Text="0x36 tx=0 • Peak L=0.0% R=0.0% • Impulse: Mode=1 Str=85%" />
             </StackPanel>
           </Border>
         </StackPanel>

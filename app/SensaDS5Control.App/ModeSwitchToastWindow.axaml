@@ -1,0 +1,37 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SensaDS5Control.App.ModeSwitchToastWindow"
+        Width="330" Height="74"
+        SystemDecorations="None"
+        TransparencyLevelHint="Transparent"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        CanResize="False"
+        IsHitTestVisible="False">
+  <Border x:Name="RootCard"
+          CornerRadius="16"
+          Padding="14,10"
+          Background="#E6101520"
+          BorderBrush="#3B82F6"
+          BorderThickness="1.5"
+          BoxShadow="0 8 24 0 #99000000">
+    <Grid ColumnDefinitions="44,12,*">
+      <Border x:Name="IconCircle" Width="42" Height="42" CornerRadius="21" Background="#107C10" VerticalAlignment="Center">
+        <Panel>
+          <!-- Xbox Sphere Cross Icon -->
+          <PathIcon x:Name="XboxGlyph" Width="22" Height="22" Foreground="White"
+                    Data="M 12,2 A 10,10 0 1 0 12,22 A 10,10 0 1 0 12,2 Z M 6.6,6.8 C 9.4,8.6 11.4,10.6 12,11.6 C 12.6,10.6 14.6,8.6 17.4,6.8 C 15.6,9.2 14.1,11.5 13.6,12.5 C 15.4,14.3 17.2,16.5 18.1,18.2 C 16.3,16.9 13.9,14.8 12,13.6 C 10.1,14.8 7.7,16.9 5.9,18.2 C 6.8,16.5 8.6,14.3 10.4,12.5 C 9.9,11.5 8.4,9.2 6.6,6.8 Z" />
+          <!-- DualSense Gamepad Silhouette Icon -->
+          <PathIcon x:Name="DualSenseGlyph" Width="23" Height="23" Foreground="White" IsVisible="False"
+                    Data="M 6.5,6 C 3.8,6 2.2,8.4 1.6,12.2 C 1.1,15.5 2.0,18.2 3.8,18.5 C 5.1,18.7 6.3,16.8 7.6,15.0 L 16.4,15.0 C 17.7,16.8 18.9,18.7 20.2,18.5 C 22.0,18.2 22.9,15.5 22.4,12.2 C 21.8,8.4 20.2,6 17.5,6 Z M 7.0,9.0 L 8.2,9.0 L 8.2,10.3 L 9.5,10.3 L 9.5,11.5 L 8.2,11.5 L 8.2,12.8 L 7.0,12.8 L 7.0,11.5 L 5.7,11.5 L 5.7,10.3 L 7.0,10.3 Z M 16.5,9.2 A 0.9,0.9 0 1 1 16.5,11.0 A 0.9,0.9 0 1 1 16.5,9.2 Z M 18.4,11.0 A 0.9,0.9 0 1 1 18.4,12.8 A 0.9,0.9 0 1 1 18.4,11.0 Z" />
+        </Panel>
+      </Border>
+      <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="2">
+        <TextBlock x:Name="TitleTxt" Text="Xbox 360 Mode" FontSize="13.5" FontWeight="Bold" Foreground="#F8FAFC" TextTrimming="CharacterEllipsis" />
+        <TextBlock x:Name="SubTxt" Text="Game sees Virtual Xbox 360" FontSize="11.5" Foreground="#CBD5E1" TextTrimming="CharacterEllipsis" />
+      </StackPanel>
+    </Grid>
+  </Border>
+</Window>
