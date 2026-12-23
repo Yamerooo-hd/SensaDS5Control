@@ -65,6 +65,9 @@ public sealed class AppSettings
                 if (s.UsbPollRateHz is not (250 or 500 or 1000)) s.UsbPollRateHz = 1000;
                 s.SpeakerVolumePct = Math.Clamp(s.SpeakerVolumePct, 0, 100);
                 s.SpeakerGain = Math.Clamp(s.SpeakerGain, 1, 7);
+                s.StickCurve = Math.Clamp(s.StickCurve, 0, 2);
+                s.StickOuterDzPct = Math.Clamp(s.StickOuterDzPct, 0, 15);
+                s.StickAntiDzPct = Math.Clamp(s.StickAntiDzPct, 0, 20);
                 s.TouchpadSens = Math.Clamp(s.TouchpadSens, 0.3, 3.5);
                 s.GyroSens = Math.Clamp(s.GyroSens, 0.01, 0.15);
                 s.MicLedMode = (byte)Math.Clamp((int)s.MicLedMode, 0, 2);
